@@ -512,6 +512,12 @@ def last_words(g: Game, uid: int, text: str) -> str:
 SAVED = ["💉 Kimdir bu tun o'lim yoqasidan qaytdi! Ajal bu safar quruq ketdi.",
          "💉 Tunda kimgadir hujum bo'ldi... lekin u omon qoldi! Shaharda qahramonlar bor.",
          "💉 Hujumchi bu tun omadsiz chiqdi — qurboni tirik qoldi!"]  # "Qotil" emas: u alohida rol
+SAVED_BY = {  # buyum qutqarsa - guruhga aniq (kim ekani aytilmaydi); Doktor qutqarsa - SAVED
+    "shield": f"{ITEMS['shield'].split()[0]} Tunda kimgadir hujum bo'ldi, lekin u <b>{ITEMS['shield'].split(' ', 1)[1]}</b>dan "
+              "foydalandi va omon qoldi!",
+    "verbena": f"{ITEMS['verbena'].split()[0]} Tunda Vampir kimnidir tishlamoqchi bo'ldi, lekin u "
+               f"<b>{ITEMS['verbena'].split(' ', 1)[1]}</b>dan foydalandi va omon qoldi!",
+}
 QUIET = ["🌤 Mo'jiza! Bu tun hech kim halok bo'lmadi. Lekin bu uzoq davom etmaydi...",
          "🌤 Tinch tun. Hamma tirik... hozircha.",
          "🌤 Hech kim o'lmadi. Mafiya nimanidir rejalashtiryaptimi?"]
@@ -538,7 +544,7 @@ def morning(g: Game, ev: list[Event]) -> tuple[list[str], list[tuple[int, str]]]
                 killers = ", ".join(role(c) for c in dict.fromkeys(codes)) or "noma'lum kimdir"
                 pub.append(f"☠️ Tunda {victim} {choice(VERBS)}\nAytishlaricha, unikiga {killers} kelgan.")
         elif k == "saved":
-            pub.append(choice(SAVED))
+            pub.append(SAVED_BY.get(e.data.get("by")) or choice(SAVED))
             if e.target not in healed:  # Doktor qutqargan bo'lsa - unga alohida (PATIENT)
                 priv.append((e.target, ATTACKED_SAVED))
         elif k == "result":

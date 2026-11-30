@@ -450,7 +450,7 @@ class Game:
                 for u, (k, x, _) in acts.items():
                     if k == "heal" and x == t:
                         self.get(u).score += 3
-                ev.append(Event("saved", target=t))
+                ev.append(Event("saved", target=t, data={"by": "heal"}))
                 continue
             if v.role == "voris" and all(a[1] == "mafia_kill" or (a[1] == "shoot" and a[2] == "komissar") for a in alist):
                 v.role = "mafiya" if any(a[1] == "mafia_kill" for a in alist) else "serjant"
@@ -465,7 +465,7 @@ class Game:
             else:
                 deaths[t] = alist
                 continue
-            ev.append(Event("saved", target=t))
+            ev.append(Event("saved", target=t, data={"by": why[t]}))  # guruhga: qaysi himoya qutqargani
 
         def reason(u: int, t: int) -> str | None:
             """u ning t ga hujumi nega o'tmadi (o'tgan bo'lsa None)."""

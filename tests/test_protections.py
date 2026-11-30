@@ -125,3 +125,21 @@ def test_item_switched_on_mid_game_works_at_once():
         assert "shield" not in g.get(kom).items
         r.close()
     asyncio.run(t())
+
+
+def test_saved_message_names_the_protection():
+    """Tunda qutqarilganini guruh aniq biladi: Qalqon / Verbena o'z emojisi bilan; Doktor qutqarsa - eski matn."""
+    roles = ["don", "komissar", "vampir", "tinch", "tinch", "doktor", "tinch"]
+    for item, attacker, kind, mark in (("shield", 0, "mafia_kill", "🛡"), ("verbena", 2, "bite", "🌿")):
+        g = _game(roles, {BASE + 3: {item: 1}}, False)
+        g.submit(BASE + attacker, kind, BASE + 3)
+        ev = g.resolve_night()
+        assert g.get(BASE + 3).alive
+        pub, _ = texts.morning(g, ev)
+        saved = [m for m in pub if "omon qoldi" in m]
+        assert len(saved) == 1 and saved[0].startswith(mark) and texts.ITEMS[item].split(" ", 1)[1] in saved[0]
+    g = _game(roles, {}, False)
+    g.submit(BASE, "mafia_kill", BASE + 3)
+    g.submit(BASE + 5, "heal", BASE + 3)
+    pub, _ = texts.morning(g, g.resolve_night())
+    assert any(m in texts.SAVED for m in pub)
