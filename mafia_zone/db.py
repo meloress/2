@@ -69,6 +69,7 @@ class Group(Base):
     title: Mapped[str] = mapped_column(String(256), default="")
     username: Mapped[str] = mapped_column(String(64), default="")  # ochiq guruh: t.me/<username> (bosh menyudagi top)
     invite: Mapped[str] = mapped_column(String(128), default="")  # yopiq guruh uchun bot yaratgan taklif havolasi
+    bot_ok: Mapped[bool] = mapped_column(Boolean, default=True)  # bot shu guruhda adminmi (yo'q - TOP/reklamada chiqmaydi)
     settings: Mapped[dict] = mapped_column(Json, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
@@ -458,10 +459,17 @@ async def lobbies() -> list[LobbyRow]:
 
 
 async def move_chat(old: int, new: int) -> None:
-    """Guruh supergroup'ga aylanganda ketayotgan o'yin yangi ID ga o'tadi."""
+    """Guruh supergroup'ga aylandi (Telegram yangi chat ID beradi): guruhning hamma narsasi - sozlamalari, o'yinlari
+    (TOP ball), donatlari, ogohlantirishlari, a'zolik sanalari, konkurslari - yangi ID ga o'tadi. Yangi ID uchun
+    oraliqda yaratilgan bo'sh yozuvlar o'chiriladi (eskisi asosiy)."""
     async with Session.begin() as s:
-        await s.execute(update(GameRow).where(GameRow.chat_id == old, GameRow.status == "running")
-                        .values(chat_id=new))
+        if await s.get(Group, old):
+            await s.execute(delete(Group).where(Group.chat_id == new))
+            await s.execute(update(Group).where(Group.chat_id == old).values(chat_id=new))
+        await s.execute(delete(GroupMember).where(GroupMember.chat_id == new))
+        for t in (GameRow, GamePlayer, Giveaway, ModWarn, GroupMember, Donation):
+            await s.execute(update(t).where(t.chat_id == old).values(chat_id=new))
+        await s.execute(delete(LobbyRow).where(LobbyRow.chat_id == old))
 
 
 async def giveaway_takers(gid: int) -> list[tuple[int, str]]:
@@ -508,7 +516,8 @@ COLUMNS = [("users", "last_seen", "TIMESTAMP WITH TIME ZONE"), ("users", "leave_
            ("giveaways", "currency", "VARCHAR(16) NOT NULL DEFAULT 'dollars'"),
            ("groups", "username", "VARCHAR(64) NOT NULL DEFAULT ''"),
            ("users", "pro_tier", "INTEGER"), ("users", "title", "VARCHAR(64)"),
-           ("card_orders", "msg_id", "BIGINT"), ("groups", "invite", "VARCHAR(128) NOT NULL DEFAULT ''")]
+           ("card_orders", "msg_id", "BIGINT"), ("groups", "invite", "VARCHAR(128) NOT NULL DEFAULT ''"),
+           ("groups", "bot_ok", "BOOLEAN NOT NULL DEFAULT TRUE")]
 
 
 def _migrate(conn) -> None:
@@ -1030,7 +1039,7 @@ async def top_groups(limit: int | None = 10) -> list[dict]:
         games = dict((await s.execute(select(GameRow.chat_id, func.count(GameRow.id))
                                       .where(GameRow.status == "finished", GameRow.id.not_in(fake))
                                       .group_by(GameRow.chat_id))).all())
-        groups = (await s.scalars(select(Group))).all()
+        groups = (await s.scalars(select(Group).where(Group.bot_ok.is_(True)))).all()  # botni chiqargan/adminlikdan olgan - yo'q
         gems = dict((await s.execute(select(Donation.chat_id, func.sum(Donation.gems))
                                      .group_by(Donation.chat_id))).all())
     rows = [{"chat_id": g.chat_id, "title": g.title or "?", "username": g.username, "invite": g.invite,
@@ -1048,6 +1057,12 @@ async def group_invite(chat_id: int) -> str:
     """Guruhning saqlangan taklif havolasi ("" - yo'q) - reklamada o'z havolasi mustasno."""
     async with Session() as s:
         return (await s.scalar(select(Group.invite).where(Group.chat_id == chat_id))) or ""
+
+
+async def set_bot_ok(chat_id: int, ok: bool) -> None:
+    """Bot guruhda admin (True) yoki chiqarilgan/adminlikdan olingan (False): False - TOP guruhlarda chiqmaydi."""
+    async with Session.begin() as s:
+        await s.execute(update(Group).where(Group.chat_id == chat_id).values(bot_ok=ok))
 
 
 async def set_invite(chat_id: int, link: str) -> None:

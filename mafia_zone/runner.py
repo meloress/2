@@ -973,12 +973,9 @@ class Runner:
         old, self.chat_id = self.chat_id, new_id
         RUNNERS[new_id] = self
         self.lobby_msg = None
-        if self.game:
+        if self.game:  # bazadagi yozuvlarni handlers.on_migrate ko'chiradi (db.move_chat)
             self.game.chat_id = new_id
-            await db.move_chat(old, new_id)
             await self.save()
-        else:
-            await db.drop_lobby(old)
 
     async def leave(self, uid: int, kicked: bool = False) -> None:
         if not self.game:

@@ -6,6 +6,8 @@ import tempfile
 import time
 from types import SimpleNamespace
 
+from aiogram.exceptions import TelegramForbiddenError
+
 os.environ["DATABASE_URL"] = "sqlite+aiosqlite:///" + os.path.join(tempfile.mkdtemp(), "t.db")
 
 from mafia_zone import db, pro, runner, texts  # noqa: E402
@@ -644,9 +646,23 @@ def test_restart_cleans_lost_lobbies_and_move_chat():
         await runner.restore(bot)
         assert ("unpin", -996, 77) in bot.log and ("del", -996, 77) in bot.log
         assert bot.sent[-1] == (-996, texts.LOBBY_LOST) and not await db.lobbies()
+        from mafia_zone import handlers
+        await db.group_settings(-997, "Eski guruh")
+        await db.save_group_settings(-997, {"night": 77})
+        for _ in range(4):
+            gid = await db.create_game(-997, {})
+            await db.finish_game(gid, -997, "finished", "town", [])
+        await db.upsert_user(9971, "Donor", None)
+        await db.add_balance(9971, 0, 1)
+        await db.donate(9971, -997, 1)
+        await db.group_settings(-1000997, "Yangi")  # migratsiyadan oldin yangi ID uchun bo'sh yozuv paydo bo'lgan
         r = runner.Runner(bot, -997, dict(runner.config.DEFAULT_SETTINGS))
-        await r.move(-1000997)
+        await handlers.on_migrate(SimpleNamespace(chat=SimpleNamespace(id=-997), migrate_to_chat_id=-1000997))
         assert runner.RUNNERS.get(-1000997) is r and -997 not in runner.RUNNERS and r.chat_id == -1000997
+        # guruhning ballari (o'yinlar + donat) va sozlamalari yangi ID ga o'tdi
+        rows = {x["chat_id"]: x for x in await db.top_groups(None)}
+        assert -997 not in rows and rows[-1000997]["games"] == 4 and rows[-1000997]["gems"] == 1
+        assert rows[-1000997]["title"] == "Eski guruh" and (await db.group_settings(-1000997))["night"] == 77
         r.close()
     asyncio.run(t())
 
@@ -669,6 +685,7 @@ def test_bot_added_asks_for_rights_and_ready_button():
     from mafia_zone import handlers, texts
 
     async def t():
+        await db.init()
         bot = FakeBot()
         upd = SimpleNamespace(chat=SimpleNamespace(id=-996, type="supergroup"),
                               old_chat_member=SimpleNamespace(status="left"),
@@ -1392,10 +1409,12 @@ def test_top_groups_and_donate():
     from mafia_zone import handlers
 
     class Bot(FakeBot):
-        made, invite, primary = 0, True, None
+        made, invite, primary, status = 0, True, None, "administrator"
 
         async def get_chat_member(self, chat_id, uid):
-            return SimpleNamespace(status="administrator", can_invite_users=Bot.invite)
+            if Bot.status == "kicked":
+                raise TelegramForbiddenError(method=None, message="Forbidden: bot was kicked from the group chat")
+            return SimpleNamespace(status=Bot.status, can_invite_users=Bot.invite)
 
         async def get_chat(self, chat_id):
             return SimpleNamespace(invite_link=Bot.primary)
@@ -1442,6 +1461,28 @@ def test_top_groups_and_donate():
         assert await link_now() == "https://t.me/+yangi" and Bot.made == 1
         Bot.invite = False  # bot taklif huquqidan ayrildi - eski havola ishlamaydi
         assert await link_now() == "" and 'href' not in texts.group_link({"title": "x", "username": "", "invite": ""})
+
+        # botni adminlikdan olishdi / guruhdan chiqarishdi - TOP guruhlarda chiqmaydi, qayta admin qilishsa - qaytadi
+        async def shown():
+            handlers._LINK_AT.clear()
+            return {r["chat_id"] for r in await handlers._link_groups(bot, await db.top_groups(None), limit=10**6)}
+        assert {-7771, -7772} <= await shown()
+        Bot.status = "member"
+        assert not {-7771, -7772} & await shown()
+        assert not {-7771, -7772} & {r["chat_id"] for r in await db.top_groups(None)}  # bazada belgilandi
+        Bot.status = "administrator"
+        full = SimpleNamespace(status="administrator")
+        for c in (-7771, -7772):
+            await handlers.on_bot_member(SimpleNamespace(chat=SimpleNamespace(id=c, type="supergroup"),
+                                                         old_chat_member=SimpleNamespace(status="member"),
+                                                         new_chat_member=full), bot)
+        assert {-7771, -7772} <= await shown()
+        Bot.status = "kicked"
+        assert not {-7771, -7772} & await shown()
+        await handlers.on_bot_member(SimpleNamespace(chat=SimpleNamespace(id=-7771, type="supergroup"),
+                                                     old_chat_member=SimpleNamespace(status="kicked"),
+                                                     new_chat_member=full), bot)
+        assert -7771 in {r["chat_id"] for r in await db.top_groups(None)}  # ballari saqlangan
     asyncio.run(go())
 
 

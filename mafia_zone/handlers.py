@@ -6,7 +6,7 @@ from html import escape
 from pathlib import Path
 
 from aiogram import Bot, F, Router
-from aiogram.exceptions import TelegramBadRequest
+from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
 from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.types import CallbackQuery, ChatMemberUpdated, CopyTextButton, ErrorEvent, FSInputFile, LabeledPrice, PreCheckoutQuery, InlineKeyboardButton as Btn, InlineKeyboardMarkup as Kb, Message
 
@@ -1283,36 +1283,52 @@ LINK_TTL = 1800  # yopiq guruh havolasi shuncha soniyada bir Telegram'dan qayta 
 _LINK_AT: dict[int, float] = {}
 
 
-async def fresh_link(bot: Bot, chat_id: int, saved: str) -> str:
-    """Yopiq guruhning hozirgi havolasi ("" - yo'q). Admin havolani almashtirsa - asosiy havola (getChat) yangisi;
-    bot "taklif qilish" huquqidan ayrilsa - u yaratgan havolalar ishlamaydi, shuning uchun "" (eski havola qolib ketmaydi)."""
-    if time.time() - _LINK_AT.get(chat_id, 0) < LINK_TTL:
-        return saved
-    _LINK_AT[chat_id] = time.time()
-    me = await _call(bot.get_chat_member, chat_id, bot.id)
-    if me is None:  # tarmoq xatosi / bot guruhda yo'q - borini qoldiramiz
-        return saved
-    link = ""
-    if getattr(me, "can_invite_users", False):
-        chat = await _call(bot.get_chat, chat_id)
-        link = (chat and chat.invite_link) or saved
-        if not link and (new := await _call(bot.create_chat_invite_link, chat_id, name="TOP guruhlar")):
-            link = new.invite_link
-    if link != saved:
-        await db.set_invite(chat_id, link)
-    return link
+async def check_group(bot: Bot, r: dict) -> bool:
+    """TOP guruhlar: bot shu guruhda adminmi (har LINK_TTL da Telegram'dan). Chiqarilgan yoki adminlikdan olingan -
+    bazada bot_ok=False, ro'yxatda chiqmaydi (botni qayta admin qilishsa - on_bot_member qaytaradi, ballari saqlanadi).
+    Yopiq guruh havolasi ham shu yerda yangilanadi: admin almashtirsa - asosiy havola (getChat) yangisi;
+    bot "taklif qilish" huquqidan ayrilsa - u yaratgan havolalar ishlamaydi, shuning uchun "" (nom havolasiz)."""
+    chat = r["chat_id"]
+    if time.time() - _LINK_AT.get(chat, 0) < LINK_TTL:
+        return True
+    try:
+        me = await bot.get_chat_member(chat, bot.id)
+    except (TelegramForbiddenError, TelegramBadRequest):  # bot guruhda yo'q / guruh o'chirilgan
+        me = None
+    except Exception:  # tarmoq xatosi - borini qoldiramiz, keyingi safar yana tekshiriladi
+        return True
+    _LINK_AT[chat] = time.time()
+    if getattr(me, "status", None) != "administrator":
+        await db.set_bot_ok(chat, False)
+        return False
+    if not r["username"]:
+        link = ""
+        if getattr(me, "can_invite_users", False):
+            info = await _call(bot.get_chat, chat)
+            link = (info and info.invite_link) or r["invite"]
+            if not link and (new := await _call(bot.create_chat_invite_link, chat, name="TOP guruhlar")):
+                link = new.invite_link
+        if link != r["invite"]:
+            await db.set_invite(chat, link)
+        r["invite"] = link
+    return True
 
 
-async def _link_groups(bot: Bot | None, rows: list[dict]) -> list[dict]:
-    """Yopiq guruhga havola: Telegram'dan har LINK_TTL da yangilanadi va bazada saqlanadi (fresh_link)."""
+async def _link_groups(bot: Bot | None, rows: list[dict], limit: int = 10) -> list[dict]:
+    """Bot admin bo'lgan birinchi `limit` guruh (check_group), o'rinlar qaytadan raqamlanadi."""
+    out = []
     for r in rows:
-        if bot and not r["username"]:
-            r["invite"] = await fresh_link(bot, r["chat_id"], r["invite"])
-    return rows
+        if len(out) == limit:
+            break
+        if not bot or await check_group(bot, r):
+            out.append(r)
+    for i, r in enumerate(out, 1):
+        r["place"] = i
+    return out
 
 
 async def top_groups_text(bot: Bot | None) -> str:
-    return texts.top_groups(await _link_groups(bot, await db.top_groups()))
+    return texts.top_groups(await _link_groups(bot, await db.top_groups(None)))
 
 
 @router.message(Command("topgroups"))
@@ -1601,6 +1617,8 @@ def ready_kb(rights: dict[str, bool]) -> Kb | None:
 async def on_bot_member(upd: ChatMemberUpdated, bot: Bot):
     """Bot guruhdan chiqarildi: o'yin to'xtaydi. Guruhga yangi qo'shildi: salom + kerakli admin huquqlari."""
     new, old = upd.new_chat_member.status, upd.old_chat_member.status
+    await db.set_bot_ok(upd.chat.id, new == "administrator")  # admin emas/chiqarildi - TOP guruhlarda chiqmaydi
+    _LINK_AT.pop(upd.chat.id, None)
     if new in ("left", "kicked"):
         if r := RUNNERS.get(upd.chat.id):
             await r.abort()
@@ -1625,7 +1643,8 @@ async def cb_ready(cq: CallbackQuery, bot: Bot):
 
 @router.message(F.migrate_to_chat_id)
 async def on_migrate(msg: Message):
-    """Guruh supergroup'ga aylandi: o'yin yangi chat ID ga ko'chadi."""
+    """Guruh supergroup'ga aylandi: guruhning ballari, sozlamalari va o'yini yangi chat ID ga ko'chadi."""
+    await db.move_chat(msg.chat.id, msg.migrate_to_chat_id)
     if r := RUNNERS.get(msg.chat.id):
         await r.move(msg.migrate_to_chat_id)
 
