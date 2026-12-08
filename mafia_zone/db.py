@@ -1188,6 +1188,8 @@ def _apply(key: str, value) -> None:
         config.BAD_WORDS[:] = [str(w).strip().lower() for w in value if str(w).strip()][:500]
     elif key == "orders_chat":  # karta cheklari guruhi (/cheklar); None - bot egalarining shaxsiy chati
         config.ORDERS_CHAT = int(value) if value else None
+    elif key == "gif_ids":  # Kun/Tun GIF'lari Telegramga bir marta yuklanadi (runner.send_gif)
+        config.GIF_IDS.update({str(k): str(v) for k, v in value.items()})
     elif key == "name_lock":  # hazil: {"uid": "ism"} - qo'lda yoziladi, id'lar faqat bazada (repo ochiq)
         pro.FORCED.clear()
         pro.FORCED.update({int(k): str(v) for k, v in value.items()})

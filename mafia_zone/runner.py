@@ -246,7 +246,7 @@ async def edit(bot: Bot, chat_id: int, msg_id: int, text: str, kb: Kb | None = N
 # Tugmalar rangsiz (oq). Faqat profildagi buyum ON/OFF tugmasi yashil/qizil (profile_kb)
 
 MEDIA = Path(__file__).resolve().parent.parent  # kun.mp4, tun.mp4
-GIF_IDS: dict[str, str] = {}  # fayl -> Telegram file_id (bir marta yuklanadi)
+GIF_IDS = config.GIF_IDS  # fayl -> Telegram file_id (bir marta yuklanadi, bazada saqlanadi)
 
 
 async def send_gif(bot: Bot, chat_id: int, name: str, caption: str, kb: Kb | None = None):
@@ -255,12 +255,16 @@ async def send_gif(bot: Bot, chat_id: int, name: str, caption: str, kb: Kb | Non
     if chat_id >= FAKE_BASE or not (name in GIF_IDS or path.exists()):
         return await send(bot, chat_id, caption, kb)
     await _group_slot(chat_id)
-    m = await _call(bot.send_animation, chat_id, animation=GIF_IDS.get(name) or FSInputFile(path),
-                    caption=caption, reply_markup=kb)
+    fid = GIF_IDS.get(name)
+    m = await _call(bot.send_animation, chat_id, animation=fid or FSInputFile(path), caption=caption, reply_markup=kb)
+    if m is None and fid and path.exists():  # saqlangan file_id ishlamadi - fayl qayta yuklanadi
+        GIF_IDS.pop(name, None)
+        return await send_gif(bot, chat_id, name, caption, kb)
     if m is None:
         return await send(bot, chat_id, caption, kb)
-    if media := (m.animation or m.video or m.document):
+    if (media := (m.animation or m.video or m.document)) and GIF_IDS.get(name) != media.file_id:
         GIF_IDS[name] = media.file_id
+        spawn(db.save_settings({"gif_ids": dict(GIF_IDS)}))  # keyingi redeploydan keyin ham yuklanmaydi
     return m
 
 

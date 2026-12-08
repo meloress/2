@@ -52,6 +52,7 @@ CARD_ORDER_MIN = 7  # karta buyurtmasi shuncha daqiqa amal qiladi ("To'ladim" sh
 # (Rossiya va b.: Uzum Visa'ga karta raqami + bankka ulangan telefon). Har biri: n raqam, o egasi (ism
 # familiya), t telefon, b bank, k turi. Raqamlar faqat bazada (repo ochiq). "uz" bo'sh - CARD_NUMBER env.
 CARDS: dict = {}
+GIF_IDS: dict = {}  # kun.mp4/tun.mp4 -> Telegram file_id; bazada (settings gif_ids): redeploydan keyin qayta yuklanmaydi
 CARD_TYPES = ("Humo", "Uzcard", "Visa", "Mastercard", "UnionPay", "Mir")
 
 

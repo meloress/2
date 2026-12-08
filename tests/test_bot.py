@@ -6,7 +6,7 @@ import tempfile
 import time
 from types import SimpleNamespace
 
-from aiogram.exceptions import TelegramForbiddenError
+from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
 
 os.environ["DATABASE_URL"] = "sqlite+aiosqlite:///" + os.path.join(tempfile.mkdtemp(), "t.db")
 
@@ -272,6 +272,31 @@ def test_group_free_and_group_sends_skip_pm_queue(monkeypatch):
         assert await runner._call(fn, -558, "x") == "ok" and not paced  # guruh
         assert await runner._call(fn, chat_id=-558) == "ok" and not paced
         assert await runner._call(fn, 42, "x") == "ok" and paced == [1]  # shaxsiy - global navbat
+    asyncio.run(go())
+
+
+def test_gif_id_saved_and_stale_id_reuploads(monkeypatch):
+    """GIF file_id bazada saqlanadi (redeploydan keyin qayta yuklanmaydi); eskirgan id - fayl qayta yuklanadi."""
+    monkeypatch.setattr(runner, "GIF_IDS", {})
+
+    async def go():
+        await db.init()
+        bot = FakeBot()
+        await runner.send_gif(bot, -559, "tun.mp4", "Tun")
+        assert not isinstance(bot.gifs[0], str) and runner.GIF_IDS["tun.mp4"] == "gif-id"
+        await asyncio.sleep(0.2)  # fonda saqlanadi
+        async with db.Session() as s:
+            assert (await s.get(db.Setting, "gif_ids")).value["v"]["tun.mp4"] == "gif-id"
+
+        class Stale(FakeBot):
+            async def send_animation(self, chat_id, animation, caption=None, **kw):
+                if animation == "old-id":
+                    raise TelegramBadRequest(method=None, message="wrong file identifier")
+                return await super().send_animation(chat_id, animation, caption, **kw)
+        runner.GIF_IDS["tun.mp4"] = "old-id"
+        bot2 = Stale()
+        m = await runner.send_gif(bot2, -559, "tun.mp4", "Tun")
+        assert m.animation and runner.GIF_IDS["tun.mp4"] == "gif-id" and len(bot2.gifs) == 1
     asyncio.run(go())
 
 
