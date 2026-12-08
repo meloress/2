@@ -896,6 +896,11 @@ class Runner:
             for m in g.teammates(uid):
                 if m.alive:
                     await send(self.bot, m.uid, texts.mafia_voted(texts.dn(me), texts.dn(g.get(target))))
+        if kind == "pair":  # Aka/Uka bir nishonni tanlashi kerak - tanlov akasi/ukasiga ko'rinadi
+            me = g.get(uid)
+            for m in g.players:
+                if m.alive and m.uid != uid and m.role in ("aka", "uka"):
+                    await send(self.bot, m.uid, texts.pair_picked(me.role, texts.dn(me), texts.dn(g.get(target))))
         return True
 
     async def _blast(self, uid: int, day: int, target: int) -> bool:

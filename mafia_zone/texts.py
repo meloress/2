@@ -454,6 +454,11 @@ def mafia_voted(voter: str, target: str) -> str:
     return f"🤵 {escape(voter)} → <b>{escape(target)}</b> ga ovoz berdi"
 
 
+def pair_picked(code: str, voter: str, target: str) -> str:
+    """Aka/Uka tanlovi sherigiga: bir nishonni tanlasalar - nishon o'ladi."""
+    return f"{role(code)} {escape(voter)} → <b>{escape(target)}</b>ni tanladi"
+
+
 USER_MARK = "\u2063"  # = emoji.USER: o'yinchi yozgan qism animatsion emoji'ga almashtirilmaydi
 MAX_SAID = 500
 

@@ -617,6 +617,26 @@ def test_giveaway_expires_and_refunds():
     asyncio.run(t())
 
 
+def test_aka_uka_see_each_others_pick():
+    """Aka/Uka bir nishonni tanlashi kerak: biri tanlasa - ikkinchisiga ko'rinadi (boshqalarga emas)."""
+    from mafia_zone.engine.game import Game, Player
+
+    async def t():
+        await db.init()
+        bot = FakeBot()
+        r = runner.Runner(bot, -994, dict(runner.config.DEFAULT_SETTINGS))
+        r.game = Game(-994, 1, [Player(1, "Ali", "aka"), Player(2, "Vali", "uka"), Player(3, "Don", "don"),
+                                Player(4, "Nishon", "tinch"), Player(5, "e", "tinch"), Player(6, "f", "komissar")])
+        r.game_id = 8
+        assert await r.on_action(1, 1, "pair", 4)
+        got = [(u, t) for u, t, *_ in bot.sent if "Nishon" in t]
+        assert len(got) == 1 and got[0][0] == 2 and "Ali" in got[0][1] and "tanladi" in got[0][1]
+        assert await r.on_action(2, 1, "pair", 4)
+        assert [u for u, t, *_ in bot.sent if "Nishon" in t and "Vali" in t] == [1]
+        r.close()
+    asyncio.run(t())
+
+
 def test_leave_frees_player_and_repeat_action_is_quiet():
     from mafia_zone.engine.game import Game, Player
 
