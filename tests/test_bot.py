@@ -253,6 +253,28 @@ def test_group_rate_limit(monkeypatch):
     asyncio.run(go())
 
 
+def test_group_free_and_group_sends_skip_pm_queue(monkeypatch):
+    """Ro'yxat/👍👎 tahrirlari limit zaxirasiga (LOW_RESERVE) tegmaydi; guruh xabari shaxsiy navbatni kutmaydi."""
+    monkeypatch.setattr(runner, "GROUP_PER_MIN", 7)
+    paced = []
+
+    async def fake_pace():
+        paced.append(1)
+    monkeypatch.setattr(runner, "pace", fake_pace)
+
+    async def go():
+        assert runner.group_free(-558) == 7
+        await runner._group_slot(-558)
+        assert runner.group_free(-558) == 6
+
+        async def fn(*a, **kw):
+            return "ok"
+        assert await runner._call(fn, -558, "x") == "ok" and not paced  # guruh
+        assert await runner._call(fn, chat_id=-558) == "ok" and not paced
+        assert await runner._call(fn, 42, "x") == "ok" and paced == [1]  # shaxsiy - global navbat
+    asyncio.run(go())
+
+
 def test_testgame_bots_play_to_the_end():
     async def go():
         await db.init()

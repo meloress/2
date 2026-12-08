@@ -50,6 +50,17 @@ async def _group_slot(chat_id: int) -> None:
         await asyncio.sleep(60.1 - (t - q[0]))
 
 
+LOW_RESERVE = 5  # guruh limitining oxirgi joylari muhim xabarlarga (o'yin boshi, GIF, natijalar)
+
+
+def group_free(chat_id: int) -> int:
+    """Guruhda shu daqiqada yana nechta xabar yuborish mumkin (_group_slot oynasi)."""
+    q, t = _group_sent[chat_id], time.monotonic()
+    while q and t - q[0] > 60:
+        q.popleft()
+    return GROUP_PER_MIN - len(q)
+
+
 async def pace() -> None:
     """Global navbatda o'z vaqtini kutadi (o'yin xabarlari va e'lonlar bitta limitda)."""
     global _last_send
@@ -62,9 +73,12 @@ async def pace() -> None:
 
 async def _call(fn, *a, **kw):
     """Telegram so'rovi. Xato o'yinni yiqitmaydi: tarmoq/server xatosida qayta urinadi, oxirida None."""
+    chat = kw.get("chat_id", a[0] if a else None)
+    group = isinstance(chat, int) and chat < 0  # guruh: o'z limiti bor, 20 ta rol kartasi ortida kutmaydi
     for attempt in range(3):
         try:
-            await pace()
+            if not group:
+                await pace()
             return await fn(*a, **kw)
         except TelegramRetryAfter as e:
             await asyncio.sleep(e.retry_after + 0.5)
@@ -332,6 +346,7 @@ class Runner:
         self.game_id: int | None = None
         self.meta: dict = {}  # deadline, confirm_msg
         self.live_lines: list[str] = []  # tungi harakatlar va ovozlar: har biri alohida xabar
+        self.cards: asyncio.Task | None = None  # o'yin boshidagi rol kartalari (fonda; tungi so'rovdan oldin kutiladi)
         self.confirm_dirty = False
         self.lock = asyncio.Lock()
         self.post_lock = asyncio.Lock()  # ro'yxat xabarini chiqarish: /game ikki marta bosilsa ikkita ro'yxat bo'lmasin
@@ -401,7 +416,8 @@ class Runner:
             await asyncio.sleep(1)
             # oxirgi daqiqada soniya sanaladi: har 10 s yangilanadi (guruh xabar limitini yemasin)
             every = 10 if self.lobby_deadline - time.time() < 70 else 30
-            if self.lobby_msg and (self.lobby_dirty and time.time() - last_edit > 5 or time.time() - last_edit > every):
+            if (self.lobby_msg and group_free(self.chat_id) > LOW_RESERVE  # o'yin boshi xabarlariga joy qolsin
+                    and (self.lobby_dirty and time.time() - last_edit > 5 or time.time() - last_edit > every)):
                 self.lobby_dirty, last_edit = False, time.time()
                 await self._refresh_lobby()
         await self._start_game()
@@ -493,8 +509,9 @@ class Runner:
             await self._drop_lobby_msg()
         await send(self.bot, self.chat_id, texts.GAME_STARTED, role_kb)  # botga o'tmasdan rolni ko'rish
 
-        await send_many(self.bot, [(p.uid, t, None) for p in self.game.players
-                                   for t in texts.role_msgs(self.game, p.uid)])  # rol, keyin sheriklar alohida
+        # rol, keyin sheriklar alohida; fonda - Tun GIF'i kartalar tugashini kutmaydi
+        self.cards = spawn(send_many(self.bot, [(p.uid, t, None) for p in self.game.players
+                                                for t in texts.role_msgs(self.game, p.uid)]))
         await self._loop()
 
     # ---------- faza sikli ----------
@@ -547,7 +564,8 @@ class Runner:
             await asyncio.sleep(1)
             if self.live_lines:
                 spawn(self._flush_live())  # fonda: limit kutilsa ham faza vaqti o'z vaqtida tugaydi
-            if self.confirm_dirty and time.time() - last_edit >= 3:  # 👍/👎 sonlari, 3 s da bir
+            if (self.confirm_dirty and time.time() - last_edit >= 3  # 👍/👎 sonlari, 3 s da bir
+                    and group_free(self.chat_id) > LOW_RESERVE):  # limit zaxirasi natija va Tun GIF'iga qoladi
                 self.confirm_dirty, last_edit = False, time.time()
                 await self._edit_confirm(final=False)
         if g.phase != ph:  # /leave o'yinni tugatgan bo'lishi mumkin
@@ -587,6 +605,9 @@ class Runner:
                     items.append((p.uid, texts.night_prompt(g, p.uid), kb))  # faqat botda (guruhdagi ephemeral nusxa o'yinga xalal berardi)
                 elif p.role == "donishmand":  # tungi tugmasi yo'q: eshitish ishlayotganini bilsin
                     items.append((p.uid, f"🌙 <b>{g.day}-tun</b>\n\n{texts.DONISHMAND_NIGHT}", None))
+            if self.cards:  # 1-tun: avval rol kartasi, keyin tungi so'rov
+                cards, self.cards = self.cards, None
+                await cards
             sent = await send_many(self.bot, items)
             for uid, _, kb in items:
                 if kb:
