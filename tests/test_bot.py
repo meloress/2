@@ -1092,7 +1092,8 @@ def test_deleted_lobby_is_reposted():
 
 
 def test_couple_game_through_runner():
-    """/couplegame: faqat juftlar qo'shiladi, jufti kelmaganlar chiqariladi, oxirgi tirik juft yutadi."""
+    """/couplegame: juftlar birga; parasi yo'q / jufti kelmaganlar shu o'yin uchun tasodifiy juft bo'ladi (toq - bittasi
+    chiqariladi, bazada para bo'lmaydi); oxirgi tirik juft yutadi."""
     from mafia_zone import handlers
 
     async def go():
@@ -1100,6 +1101,7 @@ def test_couple_game_through_runner():
         bot, base = CleanBot(), 9_100_000
         runner.BOT_USERNAME = "AdmiralMafiaBot"
         for chat in range(-51, -59, -1):
+            single = base + 99_000 - chat  # umuman parasi yo'q
             k = 2 + (-chat) % 5  # 2..6 para
             uids = [base + chat * -100 + i for i in range(1, 2 * k + 3)]
             for u in uids:
@@ -1113,26 +1115,35 @@ def test_couple_game_through_runner():
 
             async def answer(text=None, **kw):
                 said.append(text)
-            for u in uids[:-1] + [base + 99_999]:  # oxirgisi - umuman jufti yo'q
+            odd = chat % 2  # toq chatlarda yolg'iz o'yinchi yo'q -> uids[-2] juftsiz qoladi
+            for u in uids[:-1] + ([] if odd else [single]):
                 runner.PLAYING.pop(u, None)
                 await db.upsert_user(u, f"o'yinchi {u}", None)
                 m = SimpleNamespace(from_user=SimpleNamespace(id=u, full_name=f"o'yinchi {u}", username=None),
                                     answer=answer)
                 await handlers.cmd_start(m, bot, SimpleNamespace(args=f"join{chat}"))
-            assert said[-1] == texts.NO_COUPLE_JOIN and base + 99_999 not in dict(r.members)
+            assert said[-1] == texts.JOINED and (odd or single in dict(r.members))
             lobby = r._lobby_text()
-            assert "PARALAR" in lobby and "❤️" in lobby and "jufti kutilmoqda" in lobby and "💞" not in lobby
-            assert "Faqat /couple" not in lobby and "\n1. ❤️ " in lobby  # har para yangi qatorda
-            assert r._lobby_kb().inline_keyboard[0][0].style is None  # tugmalar rangsiz (faqat profil ON/OFF rangli)
+            assert lobby.startswith("❤️ 𝐏𝐚𝐫𝐚𝐥𝐚𝐫") and "💞" not in lobby and "🎲" not in lobby
+            assert "\n🤍 " in lobby and lobby.count("\n❤️ ") == k  # har para yangi qatorda, parasizlar 🤍 qatorida
+            assert r._lobby_kb().inline_keyboard[0][0].style == "danger"  # qizil qo'shilish tugmasi
             r.lobby_msg = 1
+            n0 = len(bot.sent)
             await r._start_game()
             g = r.game
-            assert g.couple_mode and g.phase == FINISHED and uids[-2] not in g.pairs and len(g.players) == 2 * k
+            assert g.couple_mode and g.phase == FINISHED
+            if odd:  # juft topilmadi - chiqarildi
+                assert uids[-2] not in g.pairs and len(g.players) == 2 * k
+                assert (uids[-2], texts.COUPLE_DROPPED) in bot.sent[n0:]
+            else:  # shu o'yin uchun tasodifiy juft, bazada para emas
+                assert g.pairs[uids[-2]] == single and g.pairs[single] == uids[-2] and len(g.players) == 2 * k + 2
+                assert await db.partner(single) is None and await db.partner(uids[-2]) == uids[-1]
+                assert any("𝐛𝐨𝐬𝐡𝐥𝐚𝐧𝐝𝐢!" in t and t.count("\n❤️ ") == k + 1 for _, t in bot.sent[n0:])
             won = {p.uid for p in g.players if p.won}
             assert g.winner == "draw" and not won or len(won) == 2 and g.pairs[min(won)] == max(won)
         for _, text in bot.sent:
             assert_telegram_html(text)
-        assert any("PARALAR O'YINI BOSHLANDI" in t for _, t in bot.sent)
+        assert any(t.startswith("❤️ 𝐏𝐚𝐫𝐚𝐥𝐚𝐫") and "𝐛𝐨𝐬𝐡𝐥𝐚𝐧𝐝𝐢!" in t for _, t in bot.sent)
         assert any("Juftingiz" in t for _, t in bot.sent)
 
     asyncio.run(go())
@@ -1307,7 +1318,8 @@ def test_owner_kicks_player():
             assert r.game.get(3).alive and not said
             await handlers.cmd_kick(msg(owner, reply_to=3), SimpleNamespace(args=None))
             assert not r.game.get(3).alive and 3 not in runner.PLAYING
-            assert any("o'yindan chiqarildi" in t for _, t in bot.sent if t)
+            assert any("shaharni tashlab qochdi" in t for _, t in bot.sent if t) and "o'yindan chiqdi" in said[-1]
+            assert not any("chiqarildi" in t for _, t in bot.sent if t)  # /leave dagidek, "chiqarildi" emas
             await handlers.cmd_kick(msg(owner), SimpleNamespace(args="5"))  # o'yin boshidagi raqam: 5 -> uid 6
             assert not r.game.get(6).alive
             lobby = runner.Runner(bot, chat - 1, {})
@@ -1316,7 +1328,7 @@ def test_owner_kicks_player():
             m = msg(owner, reply_to=21)
             m.chat.id = chat - 1
             await handlers.cmd_kick(m, SimpleNamespace(args=None))
-            assert lobby.members == [(20, "a")] and "o'yindan chiqarildi" in said[-1]
+            assert lobby.members == [(20, "a")] and said[-1] == texts.left_game(21, "b")
             lobby.close()
         finally:
             config.ADMIN_IDS = old
@@ -1324,8 +1336,8 @@ def test_owner_kicks_player():
     asyncio.run(go())
 
 
-def test_couplestop_stops_couple_game():
-    """💞 Paralar o'yini /couplestop (va /stop) bilan to'xtaydi; buyruq menyusida ham bor."""
+def test_stop_stops_couple_game():
+    """💞 Paralar o'yini umumiy /stop bilan to'xtaydi; alohida /couplestart /couplestop buyruqlari yo'q."""
     from mafia_zone import config, handlers
     from mafia_zone.__main__ import GROUP_COMMANDS
 
@@ -1337,32 +1349,13 @@ def test_couplestop_stops_couple_game():
             r = runner.Runner(FakeBot(), -8803, {}, couple=True)
             msg = SimpleNamespace(chat=SimpleNamespace(id=-8803), from_user=SimpleNamespace(id=owner),
                                   sender_chat=None)
-            await handlers.cmd_stop(msg, FakeBot(), SimpleNamespace(command="couplestop"))
+            await handlers.cmd_stop(msg, FakeBot())
             assert -8803 not in runner.RUNNERS
         finally:
             config.ADMIN_IDS = old
     asyncio.run(go())
-    assert "couplestop" in [c.command for c in GROUP_COMMANDS]
-
-
-def test_couplestop_does_not_stop_normal_game():
-    from mafia_zone import config, handlers
-
-    async def go():
-        await db.init()
-        bot = FakeBot()
-        owner = 1
-        old, config.ADMIN_IDS = config.ADMIN_IDS, {owner}
-        try:
-            r = runner.Runner(bot, -8804, {})
-            msg = SimpleNamespace(chat=SimpleNamespace(id=-8804), from_user=SimpleNamespace(id=owner), sender_chat=None,
-                                  answer=lambda text: bot.send_message(-8804, text))
-            await handlers.cmd_stop(msg, bot, SimpleNamespace(command="couplestop"))
-            assert runner.RUNNERS.get(-8804) is r and texts.NOT_COUPLE_GAME in bot.sent[-1][1]
-            r.close()
-        finally:
-            config.ADMIN_IDS = old
-    asyncio.run(go())
+    menu = [c.command for c in GROUP_COMMANDS]
+    assert "couplegame" in menu and "couplestart" not in menu and "couplestop" not in menu
 
 
 def test_owner_couple_can_uncouple():
@@ -1452,7 +1445,8 @@ def test_groupgame_lobby_switch_and_unequal_cancel():
             r.join(uid, f"p{uid}", "oq" if uid < 9104 else "qora")
         r.join(9101, "a", "qora")  # almashtirdi: 2 : 4
         assert len(r.members) == 6 and r.sides[9101] == "qora"
-        assert "⚪ Oq (2)" in r._lobby_text() and "⚫ Qora (4)" in r._lobby_text()
+        lobby = r._lobby_text()
+        assert lobby.startswith("⚪⚫ 𝐎𝐪-𝐐𝐨𝐫𝐚") and "(⚪ 2 : ⚫ 4)" in lobby and "\n⚪ " in lobby and "\n⚫ " in lobby
         await r._start_game()
         assert r.game is None and bot.sent[-1] == (-9101, texts.teams_unequal(2, 4)) and -9101 not in runner.RUNNERS
         r = AutoRunner(bot, -9102, settings, teams=True)

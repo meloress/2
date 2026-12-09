@@ -130,68 +130,68 @@ def side_mark(g: Game, uid: int) -> str:
 
 
 def team_joined(side: str) -> str:
-    return f"✅ Siz <b>{SIDE_NAME[side]}</b> jamoasidasiz!\nJamoani almashtirish: boshqa jamoa tugmasini bosing."
+    return f"✅ 𝐒𝐢𝐳 {SIDE[side]} {bold(SIDE_NAME[side].split()[1])} 𝐣𝐚𝐦𝐨𝐚𝐬𝐢𝐝𝐚𝐬𝐢𝐳!"
 
 
 def teams_lobby(members: list[tuple[int, str]], sides: dict[int, str], left: int) -> str:
-    rows = []
+    """⚪⚫ Ro'yxat (oddiy o'yindagidek toza): har jamoa bir qatorda."""
+    rows, n = [], {}
     for s in ("oq", "qora"):
-        ps = [mention(u, n) for u, n in members if sides.get(u) == s]
-        rows.append(f"{SIDE_NAME[s]} ({len(ps)}): " + (", ".join(ps) or "—"))
-    return (f"⚪⚫ <b>ADMIRAL MAFIA</b> — Oq-Qora o'yini, ro'yxatdan o'tish boshlandi!\n\n" + "\n\n".join(rows)
-            + f"\n\nJami: <b>{len(members)} ta</b> | Kutish vaqti: <b>{left_str(left)}</b>")
+        ps = [mention(u, x) for u, x in members if sides.get(u) == s]
+        n[s] = len(ps)
+        rows.append(f"{SIDE[s]} " + (", ".join(ps) or "—"))
+    return (f"⚪⚫ 𝐎𝐪-𝐐𝐨𝐫𝐚 𝐨'𝐲𝐢𝐧𝐢 — 𝐫𝐨'𝐲𝐱𝐚𝐭𝐝𝐚𝐧 𝐨'𝐭𝐢𝐬𝐡 𝐛𝐨𝐬𝐡𝐥𝐚𝐧𝐝𝐢!\n\n" + "\n".join(rows)
+            + f"\n\n𝐉𝐚𝐦𝐢: <b>{len(members)}</b> 𝐭𝐚 (⚪ {n['oq']} : ⚫ {n['qora']})"
+            f" | 𝐊𝐮𝐭𝐢𝐬𝐡 𝐯𝐚𝐪𝐭𝐢: <b>{left_str(left)}</b>")
 
 
 def teams_unequal(oq: int, qora: int) -> str:
-    why = "Jamoalar teng emas" if oq != qora else "Har jamoada kamida 2 kishi kerak"
-    return f"⚖️ {why} (⚪ {oq} : ⚫ {qora}).\n<b>O'yin bekor qilindi.</b>"
+    why = "𝐉𝐚𝐦𝐨𝐚𝐥𝐚𝐫 𝐭𝐞𝐧𝐠 𝐞𝐦𝐚𝐬" if oq != qora else "𝐇𝐚𝐫 𝐣𝐚𝐦𝐨𝐚𝐝𝐚 𝐤𝐚𝐦𝐢𝐝𝐚 2 𝐤𝐢𝐬𝐡𝐢 𝐤𝐞𝐫𝐚𝐤"
+    return f"⚖️ {why} (⚪ {oq} : ⚫ {qora})\n𝐎'𝐲𝐢𝐧 𝐛𝐞𝐤𝐨𝐫 𝐪𝐢𝐥𝐢𝐧𝐝𝐢."
 
 
 JOIN_BTN = "🤝 Qo'shilish"
 COUPLE_JOIN_BTN = "❤️ Qo'shilish ❤️"
-NO_COUPLE_JOIN = ("💔 <b>Sizda hozirda para yo'q.</b>\n\n"
-                  "Paralar o'yiniga faqat juftlar qo'shiladi. Guruhda kimningdir xabariga javoban <b>/couple</b> "
-                  "yozib, para bo'ling ❤️")
-COUPLE_DROPPED = "💔 Jufti ro'yxatga yozilmagani uchun paralar o'yiniga kira olmadingiz. Keyingisida birga qo'shiling ❤️"
-NEED_COUPLES = "💔 Paralar yetarli emas (kamida <b>2</b> para kerak).\n<b>O'yin bekor qilindi.</b>"
+COUPLE_DROPPED = "💔 " + "𝐒𝐢𝐳𝐠𝐚 𝐣𝐮𝐟𝐭 𝐭𝐨𝐩𝐢𝐥𝐦𝐚𝐝𝐢. 𝐊𝐞𝐲𝐢𝐧𝐠𝐢 𝐨'𝐲𝐢𝐧𝐝𝐚 𝐨𝐦𝐚𝐝!"
+NEED_COUPLES = "💔 " + "𝐏𝐚𝐫𝐚𝐥𝐚𝐫 𝐲𝐞𝐭𝐚𝐫𝐥𝐢 𝐞𝐦𝐚𝐬, 𝐤𝐚𝐦𝐢𝐝𝐚" + " <b>2</b> " + "𝐩𝐚𝐫𝐚 𝐤𝐞𝐫𝐚𝐤." + "\n" + "𝐎'𝐲𝐢𝐧 𝐛𝐞𝐤𝐨𝐫 𝐪𝐢𝐥𝐢𝐧𝐝𝐢."
 OTHER_LOBBY = "⚠️ Hozir boshqa o'yin ro'yxati ochiq. Avval u tugasin yoki admin /stop qilsin."
-NOT_COUPLE_LOBBY = "⚠️ Ochiq ro'yxat oddiy o'yin uchun. Uni /start bilan boshlang."
-NOT_COUPLE_GAME = "⚠️ Hozirgi o'yin oddiy o'yin. Uni /stop bilan to'xtating."
 
 
 def couple_lobby(members: list[tuple[int, str]], partners: dict[int, int], left: int) -> str:
-    """❤️ Ro'yxat: har para yangi qatorda, jufti kelmaganlar alohida."""
+    """❤️ Ro'yxat (oddiy o'yindagidek toza): har para yangi qatorda; parasizlar (o'yinda tasodifiy juft) - 🤍 bilan."""
     names = dict(members)
-    done, rows, waiting = set(), [], []
+    done, rows, single = set(), [], []
     for u, n in members:
         if u in done:
             continue
         p = partners.get(u)
         if p in names and partners.get(p) == u:
             done |= {u, p}
-            rows.append(f"{len(rows) + 1}. ❤️ {mention(u, n)} + {mention(p, names[p])} ❤️")
+            rows.append(f"❤️ {mention(u, n)} + {mention(p, names[p])}")
         else:
-            waiting.append(f"💔 {mention(u, n)} — jufti kutilmoqda")
-    body = "\n".join(rows) or "— hali hech qaysi para yo'q —"
-    wait = "\n\n" + "\n".join(waiting) if waiting else ""
-    return ("❤️❤️ <b>PARALAR O'YINI</b> ❤️❤️\n<b>Ro'yxatdan o'tish boshlandi!</b>\n\n"
-            f"❤️ <b>Paralar:</b>\n\n{body}{wait}\n\nJami: <b>{len(rows)} para</b> | Kutish vaqti: <b>{left_str(left)}</b>")
+            single.append(mention(u, n))
+    if single:
+        rows.append("🤍 " + ", ".join(single))
+    body = "\n".join(rows)
+    return (f"❤️ 𝐏𝐚𝐫𝐚𝐥𝐚𝐫 𝐨'𝐲𝐢𝐧𝐢 — 𝐫𝐨'𝐲𝐱𝐚𝐭𝐝𝐚𝐧 𝐨'𝐭𝐢𝐬𝐡 𝐛𝐨𝐬𝐡𝐥𝐚𝐧𝐝𝐢!\n\n"
+            f"{body + chr(10) + chr(10) if body else ''}"
+            f"{bold('Jami:')} <b>{len(members)}</b> {bold('ta')} | {bold('Kutish vaqti:')} <b>{left_str(left)}</b>")
 
 
 def couple_dropped(dropped: list[tuple[int, str]]) -> str:
-    return "💔 Jufti qo'shilmagani uchun chiqarildi: " + ", ".join(mention(u, n) for u, n in dropped)
+    return f"💔 {bold('Juft topilmadi:')} " + ", ".join(mention(u, n) for u, n in dropped)
 
 
 def couple_started(g: Game) -> str:
+    """Tasodifiy juftlar ham ❤️ bilan (o'yin tugagach para bo'lib qolmaydi)."""
     done, rows = set(), []
     for p in g.players:
         if p.uid in done:
             continue
         q = g.partner(p.uid)
         done |= {p.uid, q.uid}
-        rows.append(f"{len(rows) + 1}. ❤️ {mention(p.uid, p.name)} + {mention(q.uid, q.name)} ❤️")
-    return (f"❤️❤️ <b>PARALAR O'YINI BOSHLANDI!</b> ❤️❤️\n\n❤️ <b>Paralar ({len(rows)}):</b>\n" + "\n".join(rows)
-            + "\n\n<i>Oxirgi tirik para g'olib bo'ladi 🏆</i>\n\n" + alive_composition(g))
+        rows.append(f"❤️ {mention(p.uid, p.name)} + {mention(q.uid, q.name)}")
+    return f"❤️ 𝐏𝐚𝐫𝐚𝐥𝐚𝐫 𝐨'𝐲𝐢𝐧𝐢 𝐛𝐨𝐬𝐡𝐥𝐚𝐧𝐝𝐢!\n\n" + "\n".join(rows) + "\n\n" + alive_composition(g)
 
 
 NEED_PLAYERS = "😔 O'yinchilar yetarli emas (kamida <b>4</b> kishi kerak).\n<b>O'yin bekor qilindi.</b>"
@@ -242,8 +242,9 @@ def debt_block(dollars: int) -> str:
 KICK_HOW = "❌ O'yinchining xabariga reply qilib /kick yozing yoki raqamini bering: <code>/kick 5</code>"
 
 
-def kicked(uid: int, name: str) -> str:
-    return f"🚫 {mention(uid, name)} o'yindan chiqarildi."
+def left_game(uid: int, name: str) -> str:
+    """/leave va egasining /kick i - guruhda bir xil ko'rinadi."""
+    return f"🚪 {mention(uid, name)} o'yindan chiqdi."
 
 
 NOT_YOUR_BTN = "❌ Bu tugma siz uchun emas"
@@ -584,8 +585,7 @@ def morning(g: Game, ev: list[Event]) -> tuple[list[str], list[tuple[int, str]]]
         elif k == "afk":
             pub.append(f"😴 {w(e.target)} bir necha tun harakat qilmadi va o'yindan chiqarildi.")
         elif k == "left":
-            pub.append(f"🚫 {w(e.target)} o'yindan chiqarildi." if e.data.get("kicked")
-                       else f"🚪 {w(e.target)} shaharni tashlab qochdi...")
+            pub.append(f"🚪 {w(e.target)} shaharni tashlab qochdi...")
         elif k == "hanged":
             score = (f"📊 <b>Tasdiqlash natijalari:</b>\n{e.data['yes']} 👍 | {e.data['no']} 👎\n\n"
                      if "yes" in e.data else "")

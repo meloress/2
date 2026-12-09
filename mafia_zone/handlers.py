@@ -127,7 +127,7 @@ async def is_admin(bot: Bot, chat_id: int, uid: int, msg: Message | None = None)
 # ============ GURUH ============
 @router.message(Command("game", "couplegame", "groupgame"), GROUPS)
 async def cmd_game(msg: Message, bot: Bot, command: CommandObject | None = None):
-    """/game - oddiy o'yin; /couplegame - 💞 paralar o'yini (faqat /couple juftlari); /groupgame - ⚪⚫ Oq-Qora."""
+    """/game - oddiy o'yin; /couplegame - 💞 paralar o'yini (/couple juftlari + parasi yo'qlarga tasodifiy juft); /groupgame - ⚪⚫ Oq-Qora."""
     couple = getattr(command, "command", "") == "couplegame"
     teams = getattr(command, "command", "") == "groupgame"
     if r := RUNNERS.get(msg.chat.id):
@@ -185,11 +185,9 @@ async def cmd_extend(msg: Message, bot: Bot, command: CommandObject):
         await answer_me(msg, texts.GAME_EXISTS if r else texts.NO_LOBBY)
 
 
-@router.message(Command("start", "begin", "couplestart"), GROUPS)  # /begin - eski nomi, menyuda yo'q
-async def cmd_begin(msg: Message, bot: Bot, command: CommandObject | None = None):
+@router.message(Command("start", "begin"), GROUPS)  # /begin - eski nomi, menyuda yo'q; 💞 paralar o'yini ham shu
+async def cmd_begin(msg: Message, bot: Bot):
     r = RUNNERS.get(msg.chat.id)
-    if r and not r.game and getattr(command, "command", "") == "couplestart" and not r.couple:
-        return await answer_me(msg, texts.NOT_COUPLE_LOBBY)
     if r and not r.game:
         uid = msg.from_user.id
         if uid != r.opener and not await is_admin(bot, msg.chat.id, uid, msg):
@@ -199,12 +197,10 @@ async def cmd_begin(msg: Message, bot: Bot, command: CommandObject | None = None
         await answer_me(msg, texts.GAME_EXISTS if r else texts.NO_LOBBY_START)
 
 
-@router.message(Command("stop", "couplestop"), GROUPS)
-async def cmd_stop(msg: Message, bot: Bot, command: CommandObject | None = None):
-    """/stop - har qanday o'yin yoki ro'yxat; /couplestop - faqat 💞 paralar o'yini (oddiy o'yinni tasodifan to'xtatmasin)."""
+@router.message(Command("stop"), GROUPS)
+async def cmd_stop(msg: Message, bot: Bot):
+    """/stop - har qanday o'yin yoki ro'yxat (💞 paralar o'yini ham)."""
     r = RUNNERS.get(msg.chat.id)
-    if r and getattr(command, "command", "") == "couplestop" and not r.couple:
-        return await answer_me(msg, texts.NOT_COUPLE_GAME)
     if r:
         if not await is_admin(bot, msg.chat.id, msg.from_user.id, msg):
             return await answer_me(msg, texts.ONLY_ADMIN)
@@ -228,7 +224,7 @@ async def cmd_leave(msg: Message):
     if not pro.is_pro(u.id):
         return await answer_me(msg, texts.leave_only_pro(u.id, u.full_name))
     await r.leave(u.id)
-    await msg.answer(f"🚪 {texts.mention(u.id, u.full_name)} o'yindan chiqdi.")
+    await msg.answer(texts.left_game(u.id, u.full_name))
 
 
 @router.message(Command("kick"), GROUPS)
@@ -245,11 +241,10 @@ async def cmd_kick(msg: Message, command: CommandObject):
         uid = people[int(arg) - 1] if 1 <= int(arg) <= len(people) else None
     if uid is None or PLAYING.get(uid) is not r:
         return await answer_me(msg, texts.KICK_HOW)
-    if r.game:
-        return await r.leave(uid, kicked=True)  # guruhga e'lon - ertalabki "left" matni orqali
-    name = dict(r.members).get(uid, "?")
+    # guruhda o'yinchi o'zi /leave qilgandagidek ko'rinadi (egasining talabi): "shaharni tashlab qochdi" + "o'yindan chiqdi"
+    name = r.game.get(uid).name if r.game else dict(r.members).get(uid, "?")
     await r.leave(uid)
-    await msg.answer(texts.kicked(uid, name))
+    await msg.answer(texts.left_game(uid, name))
 
 
 @router.message(Command("top"), GROUPS)
@@ -727,10 +722,8 @@ async def cmd_start(msg: Message, bot: Bot, command: CommandObject):
             if rest.startswith(code):
                 rest, side = rest[len(code):], s
         r = RUNNERS.get(int(rest)) if rest.lstrip("-").isdigit() else None
-        if r and r.couple and not r.game:  # 💞 faqat jufti borlar
-            if not (p := await db.partner(msg.from_user.id)):
-                return await msg.answer(texts.NO_COUPLE_JOIN)
-            r.partners[msg.from_user.id] = p
+        if r and r.couple and not r.game and (p := await db.partner(msg.from_user.id)):
+            r.partners[msg.from_user.id] = p  # 💞 /couple jufti bilan juft; parasi yo'qqa o'yinda tasodifiy juft
         return await msg.answer(r.join(msg.from_user.id, msg.from_user.full_name, side) if r else texts.NO_LOBBY)
     await msg.answer(texts.welcome(), reply_markup=start_kb(msg.from_user.id))
 

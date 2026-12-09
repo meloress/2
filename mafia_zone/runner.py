@@ -410,8 +410,9 @@ class Runner:
         if self.teams:  # ikki tugma: qaysi jamoaga (shaxsiy chatda /start joinoq<chat> / joinqr<chat>)
             return Kb(inline_keyboard=[[Btn(text=texts.TEAM_BTN[s], url=bot_link(f"join{JOIN_CODE[s]}{self.chat_id}"))
                                         for s in ("oq", "qora")]])
-        if self.couple:  # 💞 qizil tugma
-            return Kb(inline_keyboard=[[Btn(text=texts.COUPLE_JOIN_BTN, url=bot_link(f"join{self.chat_id}"))]])
+        if self.couple:  # 💞 qizil tugma (egasi talabi, 2026-12-09)
+            return Kb(inline_keyboard=[[Btn(text=texts.COUPLE_JOIN_BTN, url=bot_link(f"join{self.chat_id}"),
+                                            style="danger")]])
         return Kb(inline_keyboard=[[Btn(text=texts.JOIN_BTN, url=bot_link(f"join{self.chat_id}"))]])
 
     async def _lobby_loop(self) -> None:
@@ -462,9 +463,13 @@ class Runner:
 
     async def _start_game(self) -> None:
         await db.drop_lobby(self.chat_id)  # ro'yxat bosqichi tugadi (boshlandi yoki bekor)
-        if self.couple:  # jufti qo'shilmaganlar (yoki ajrashganlar) chiqariladi
+        if self.couple:  # /couple juftlari birga; qolganlar (parasi yo'q / jufti kelmagan) - shu o'yin uchun tasodifiy
             partners = {u: p for u, _ in self.members if (p := await db.partner(u))}
             pairs = couple_pairs([u for u, _ in self.members], partners)
+            rest = [u for u, _ in self.members if u not in pairs]
+            random.SystemRandom().shuffle(rest)
+            for a, b in zip(rest[::2], rest[1::2]):  # toq bo'lsa - oxirgisiga juft yo'q, chiqariladi
+                pairs[a], pairs[b] = b, a
             dropped = [(u, n) for u, n in self.members if u not in pairs]
             self.members = [(u, n) for u, n in self.members if u in pairs]
             for u, _ in dropped:
@@ -1007,7 +1012,7 @@ class Runner:
             self.game.chat_id = new_id
             await self.save()
 
-    async def leave(self, uid: int, kicked: bool = False) -> None:
+    async def leave(self, uid: int) -> None:
         if not self.game:
             self.members = [(u, n) for u, n in self.members if u != uid]
             PLAYING.pop(uid, None)
@@ -1019,9 +1024,6 @@ class Runner:
             ev = self.game.kill_player(uid)
             if not ev:
                 return
-            for e in ev:
-                if e.kind == "left":
-                    e.data["kicked"] = kicked  # bot egasi /kick qildi
             await self.save()
         await self._announce(DAY, ev)
 

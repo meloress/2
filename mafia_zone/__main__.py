@@ -16,8 +16,6 @@ GROUP_COMMANDS = [  # guruhdagi buyruqlar menyusi; is_ephemeral - buyruq va javo
     BotCommand(command="start", description="▶️ Darhol boshlash (admin)"),
     BotCommand(command="couplegame", description="💞 Paralar o'yini"),
     BotCommand(command="groupgame", description="⚪⚫ Oq-Qora o'yini (ikki jamoa)"),
-    BotCommand(command="couplestart", description="❤️ Paralar o'yinini boshlash"),
-    BotCommand(command="couplestop", description="💔 Paralar o'yinini to'xtatish (admin)"),
     BotCommand(command="stop", description="🛑 O'yinni to'xtatish (admin)"),
     BotCommand(command="leave", description="🚪 O'yindan chiqish (Pro)"),
     BotCommand(command="next", description="🔔 Keyingi o'yinda xabar berish", is_ephemeral=True),
