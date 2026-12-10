@@ -216,11 +216,7 @@ CUR = {"dollars": "💵", "diamonds": "💎"}
 
 def giveaway_closed(text: str, currency: str = "dollars") -> str:
     what = "olmos" if currency == "diamonds" else "pul"
-    return text + f"\n\n⌛️ <b>Vaqt tugadi.</b> Olinmagan {what} egasiga qaytarildi."
-
-
-def giveaway_refund(amount: int, currency: str = "dollars") -> str:
-    return f"↩️ Tarqatmangizdan olinmagan <b>{amount} {CUR[currency]}</b> hisobingizga qaytarildi."
+    return text + f"\n\n⌛️ <b>Vaqt tugadi.</b> Olinmagan {what} yo'qoldi."
 
 
 STOPPED = "🛑 <b>O'yin to'xtatildi.</b>"

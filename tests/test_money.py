@@ -529,7 +529,7 @@ def test_diamond_giveaway():
         assert (await db.claim(gid, a)).currency == "diamonds"
         assert (await db.get_user(a)).diamonds == 2 and await bal(a) == 0
         g, refund = await db.close_giveaway(gid)
-        assert refund == 2 and (await db.get_user(s)).diamonds == 3 and await bal(s) == 0
+        assert refund == 2 and (await db.get_user(s)).diamonds == 1 and await bal(s) == 0  # yo'qoldi
         text = texts.giveaway("Ali", s, 2, 2, await db.giveaway_takers(gid), "diamonds")
         assert "4</b> 💎 ulashmoqda" in text and "- 2💎" in text
         assert await db.transfer(a, b, 2, "diamonds")

@@ -527,7 +527,7 @@ async def _refresh_giveaway(bot: Bot, chat_id: int, msg_id: int, gid: int) -> No
 
 
 async def expire_giveaway(bot: Bot, gid: int, delay: float) -> None:
-    """Muddat tugadi: olinmagan ulushlar egasiga qaytadi, xabar tugmasiz qoladi va pindan olinadi."""
+    """Muddat tugadi: olinmagan ulushlar yo'qoladi, xabar tugmasiz qoladi va pindan olinadi."""
     await asyncio.sleep(max(0.0, delay))
     _shown.pop(gid, None)  # muddat o'tdi: avto-bosish yozuvlari endi kerak emas
     _early.difference_update({k for k in _early if k[0] == gid})
@@ -545,7 +545,6 @@ async def expire_giveaway(bot: Bot, gid: int, delay: float) -> None:
                               await db.giveaway_takers(gid), cur)
         await edit(bot, g.chat_id, g.msg_id, texts.giveaway_closed(text, cur), None)
         await _call(bot.unpin_chat_message, g.chat_id, message_id=g.msg_id)
-    await send(bot, g.sender_id, texts.giveaway_refund(refund, g.currency or "dollars"))
 
 
 async def restore_giveaways(bot: Bot) -> None:

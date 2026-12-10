@@ -642,7 +642,7 @@ class CleanBot(FakeBot):
         self.log.append(("del", chat_id, message_id))
 
 
-def test_giveaway_expires_and_refunds():
+def test_giveaway_expires_and_burns():
     from mafia_zone import handlers
 
     async def t():
@@ -656,11 +656,12 @@ def test_giveaway_expires_and_refunds():
         assert await db.claim(gid, b)
         bot = CleanBot()
         await handlers.expire_giveaway(bot, gid, 0)
-        assert (await db.get_user(a)).dollars == 90  # 9 ulush qaytdi
-        assert ("unpin", -994, 55) in bot.log and "Vaqt tugadi" in bot.sent[0][1] and bot.sent[-1][0] == a
+        assert (await db.get_user(a)).dollars == 0  # 9 ulush yo'qoldi, egasiga qaytmaydi
+        assert ("unpin", -994, 55) in bot.log and "yo'qoldi" in bot.sent[0][1]
+        assert all(s[0] != a for s in bot.sent)  # egasiga xabar yo'q
         n = len(bot.sent)
         await handlers.expire_giveaway(bot, gid, 0)  # ikkinchi marta: hech narsa
-        assert len(bot.sent) == n and (await db.get_user(a)).dollars == 90
+        assert len(bot.sent) == n and (await db.get_user(a)).dollars == 0
     asyncio.run(t())
 
 

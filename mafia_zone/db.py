@@ -323,7 +323,8 @@ async def open_giveaways() -> list[Giveaway]:
 
 
 async def close_giveaway(gid: int) -> tuple[Giveaway | None, int]:
-    """Muddati tugagan tarqatmani yopadi: olinmagan ulushlar egasiga qaytadi. (giveaway, qaytarilgan $).
+    """Muddati tugagan tarqatmani yopadi: olinmagan ulushlar yo'qoladi (egasiga qaytmaydi, egasining talabi
+    2026-12-10). (giveaway, yo'qolgan summa).
     Atomar: shu payt kimdir olsa ham ulush ikki marta hisoblanmaydi."""
     async with Session.begin() as s:
         g = await s.get(Giveaway, gid)
@@ -333,8 +334,6 @@ async def close_giveaway(gid: int) -> tuple[Giveaway | None, int]:
         r = await s.execute(update(Giveaway).where(Giveaway.id == gid, Giveaway.left == left).values(left=0))
         if r.rowcount != 1:  # shu orada kimdir oldi - keyingi chaqiruvda qayta urinamiz
             return g, -1
-        col = getattr(User, g.currency or "dollars")
-        await s.execute(update(User).where(User.telegram_id == g.sender_id).values({col: col + left * g.per}))
         g.left = 0
         return g, left * g.per
 
