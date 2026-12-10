@@ -403,3 +403,20 @@ def test_kick_bots_added_by_members():
         m.new_chat_members = [spam]
         assert await mod.kick_bots(m, bot) == [] and len(bot.banned) == 1  # o'chirilgan
     run(t())
+
+
+def test_owner_slash_kick_in_game_goes_to_game_not_moderation():
+    """Bot egasining /kick 5 o'yin/ro'yxat ochiq guruhda o'yin kick'iga tushadi (avval moderatsiya .kick ushlab "reply qiling" derdi)."""
+    from mafia_zone import config, runner
+    old, config.ADMIN_IDS = config.ADMIN_IDS, {1}
+    runner.RUNNERS[-777] = object()
+    try:
+        m = lambda text, uid=1, chat=-777: NS(text=text, from_user=NS(id=uid), chat=NS(id=chat))  # noqa: E731
+        assert mod.game_kick(m("/kick 5")) and mod.game_kick(m("/KICK"))
+        assert not mod.game_kick(m(".kick 5"))  # nuqta - doim moderatsiya
+        assert not mod.game_kick(m("/kick 5", uid=2))  # egasi emas
+        assert not mod.game_kick(m("/kick 5", chat=-778))  # o'yin yo'q
+        assert not mod.game_kick(m("/mute"))
+    finally:
+        runner.RUNNERS.pop(-777, None)
+        config.ADMIN_IDS = old

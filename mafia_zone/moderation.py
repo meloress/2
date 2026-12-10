@@ -180,7 +180,7 @@ from aiogram.types import (CallbackQuery, ChatPermissions, InlineKeyboardButton 
                            InlineKeyboardMarkup as Kb, Message)
 
 from . import db, texts  # noqa: E402
-from .runner import _call, edit, send, send_eph  # noqa: E402
+from .runner import RUNNERS, _call, edit, send, send_eph  # noqa: E402
 
 log = logging.getLogger(__name__)
 router = Router(name="moderation")
@@ -320,7 +320,13 @@ async def warn(bot: Bot, chat_id: int, user, reason: str, admin_id: int | None, 
 
 
 # ---------- buyruqlar ----------
-@router.message(Command(*MOD_CMDS, prefix="./", ignore_case=True), GROUPS)
+def game_kick(msg: Message) -> bool:
+    """Bot egasining "/kick" (nuqta emas) buyrug'i o'yin/ro'yxat ochiq guruhda - o'yindan chiqarish (handlers.cmd_kick), moderatsiya emas."""
+    return bool(msg.text and msg.text.lower().startswith("/kick") and msg.from_user
+                and msg.from_user.id in config.ADMIN_IDS and msg.chat.id in RUNNERS)
+
+
+@router.message(Command(*MOD_CMDS, prefix="./", ignore_case=True), GROUPS, ~F.func(game_kick))
 async def cmd_mod(msg: Message, bot: Bot, command: CommandObject):
     name = command.command.lower()
     await _call(msg.delete)
