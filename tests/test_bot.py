@@ -1163,6 +1163,12 @@ def test_partner_chat_with_plus():
         n = len(bot.sent)
         assert await r.on_private_text(3, "+salom")  # juft yo'q
         assert bot.sent[n:] == [(3, texts.NO_PARTNER)]
+        n = len(bot.sent)
+        assert await r.on_private_text(2, "oddiy xabar")  # + siz ham juftga boradi (faqat juft bilan gaplashadi)
+        assert bot.sent[n:][0][0] == 1 and "oddiy xabar" in bot.sent[n:][0][1] and bot.sent[n:][1] == (2, texts.PARTNER_SENT)
+        alive = texts.alive_list(r.game)
+        assert alive.count("❤️") == 1 and " + " in alive and alive.count("\n") == len(r.game.players) - 1
+        assert "+</b>" not in texts.mates_card(r.game, 1)
         r.close()
 
     asyncio.run(go())

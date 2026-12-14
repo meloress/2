@@ -281,7 +281,7 @@ def mates_card(g: Game, uid: int) -> str | None:
             f"{escape(dn(m))} - {role(m.role)}" + ("" if m.alive else " 💀") for m in mates))
     if q := g.partner(uid):
         parts.append(f"💞 <b>Juftingiz:</b> {escape(dn(q))} - {role(q.role)}" + ("" if q.alive else " 💀")
-                     + "\n<i>Unga yozish: xabarni <b>+</b> bilan boshlang.</i>")
+                     + "\n<i>Unga yozish: shu yerga yozing - xabaringiz faqat juftingizga boradi.</i>")
     return "\n\n".join(parts) or None
 
 
@@ -597,7 +597,9 @@ def morning(g: Game, ev: list[Event]) -> tuple[list[str], list[tuple[int, str]]]
             pub.append(choice(["⚖️ <b>Ovoz berish yakunlandi</b>\nAholi bir qarorga kela olmadi — bugun hech kim osilmadi.",
                                "⚖️ <b>Ovoz berish yakunlandi</b>\nFikrlar ikkiga bo'lindi — dor bugun bo'sh qoldi."]))
         elif k == "guard_saved":
-            pub.append(f"👨‍🦳 Arqon tortilay deganda {role('qorovul')} yetib keldi va <b>{pm(g, e.target)}</b>ni "
+            score = (f"📊 <b>Tasdiqlash natijalari:</b>\n{e.data['yes']} 👍 | {e.data['no']} 👎\n\n"
+                     if "yes" in e.data else "")  # tasdiqdan keyin - osilgandagidek natija bilan
+            pub.append(score + f"👨‍🦳 Arqon tortilay deganda {role('qorovul')} yetib keldi va <b>{pm(g, e.target)}</b>ni "
                        "dordan qutqarib qoldi!")
             if q := g.by_role("qorovul"):  # Qorovulning o'ziga ham: himoyasi ishladi
                 priv.append((q.uid, f"👨‍🦳 Siz himoyalagan <b>{n(e.target)}</b>ni dordan qutqardingiz!"))
@@ -1350,8 +1352,18 @@ def alive_composition(g: Game) -> str:
 
 
 def alive_list(g: Game) -> str:
-    return "<b>Tirik o'yinchilar:</b>\n" + "\n".join(
-        f"{g.num(p.uid)}. {side_mark(g, p.uid)}{mention(p.uid, p.name)}" for p in g.alive())  # raqam saqlanadi
+    row = lambda p: f"{g.num(p.uid)}. {side_mark(g, p.uid)}{mention(p.uid, p.name)}"  # noqa: E731  raqam saqlanadi
+    rows, done = [], set()
+    for p in g.alive():
+        if p.uid in done:
+            continue
+        q = g.partner(p.uid) if g.pairs else None
+        if q and q.alive:  # 💞 paralar o'yini: jufti bilan bir qatorda (egasining talabi)
+            done.add(q.uid)
+            rows.append(f"❤️ {row(p)} + {row(q)}")
+        else:
+            rows.append(row(p))
+    return "<b>Tirik o'yinchilar:</b>\n" + "\n".join(rows)
 
 
 def vote_pm(g: Game) -> str:

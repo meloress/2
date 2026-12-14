@@ -693,12 +693,12 @@ class Game:
         leaders = [t for t, c in tally.items() if c == top]
         if len(leaders) != 1:  # hech kimga ovoz yo'q yoki eng ko'p ovozda teng - osilmaydi
             ev.append(Event("no_hang"))
-        elif leaders[0] == self.guarded:
-            ev.append(Event("guard_saved", target=leaders[0]))
-        elif self.confirm:
+        elif self.confirm:  # Qorovul himoyasi tasdiqdan keyin (resolve_confirm): avval 👍/👎 chiqadi (egasining talabi)
             self.candidate, self.confirms, self.phase = leaders[0], {}, CONFIRM
             ev.append(Event("candidate", target=leaders[0], data={"votes": top}))
             return ev
+        elif leaders[0] == self.guarded:
+            ev.append(Event("guard_saved", target=leaders[0]))
         elif self._hang(leaders[0], {"votes": top}, ev):
             return ev
         return self._end_day(ev)
@@ -726,7 +726,9 @@ class Game:
         if not self._alive(t):  # nomzod o'yindan chiqib ketgan: osish yo'q, chiqqani allaqachon e'lon qilingan
             return self._end_day(ev)
         if yes > no:  # faqat 👍 ko'p bo'lsa osiladi; teng (0:0 ham) yoki 👎 ko'p - rahm
-            if self._hang(t, {"votes": yes, "yes": yes, "no": no}, ev):
+            if t == self.guarded:  # rozi bo'lishdi, lekin Qorovul qutqardi
+                ev.append(Event("guard_saved", target=t, data={"yes": yes, "no": no}))
+            elif self._hang(t, {"votes": yes, "yes": yes, "no": no}, ev):
                 return ev
         else:
             ev.append(Event("spared", target=t, data={"yes": yes, "no": no}))

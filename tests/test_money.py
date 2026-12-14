@@ -407,8 +407,8 @@ def test_leave_pro_only_unlimited_and_debt_block():
         await mkuser(other, 0)
         answers = []
         try:
-            # -2: ro'yxat, -1: o'yin - Pro emas, chiqa olmaydi; keyin Pro 1: har safar bepul, cheksiz
-            for round_ in range(-2, 8):
+            # -3: ro'yxat - Pro emas ham chiqa oladi; -2..-1: o'yin - Pro emas, chiqa olmaydi; keyin Pro 1: bepul, cheksiz
+            for round_ in range(-3, 8):
                 if round_ == 0:
                     pro.set_user(a, db.now() + timedelta(days=1), None, 1)
                 g = Game(-79, 1, [Player(a, "Ali", "don"), Player(other, "Vali", "tinch")], phase="day")
@@ -417,7 +417,7 @@ def test_leave_pro_only_unlimited_and_debt_block():
                 async def leave(uid):
                     left.append(uid)
                     g.get(uid).alive = False
-                r = SimpleNamespace(game=g if round_ != -2 else None, game_id=500 + round_, chat_id=-79, leave=leave)
+                r = SimpleNamespace(game=g if round_ not in (-3, 0) else None, game_id=500 + round_, chat_id=-79, leave=leave)
                 handlers.RUNNERS[-79] = r
                 handlers.PLAYING[a] = r
 
@@ -426,6 +426,9 @@ def test_leave_pro_only_unlimited_and_debt_block():
                 m = SimpleNamespace(chat=SimpleNamespace(id=-79), from_user=SimpleNamespace(id=a, full_name="Ali"),
                                     answer=answer)
                 await handlers.cmd_leave(m)
+                if round_ == -3:  # ro'yxatda hamma chiqa oladi
+                    assert left == [a] and "chiqdi" in answers[-1][0]
+                    continue
                 if round_ < 0:
                     assert not left and "faqat" in answers[-1][0] and "Pro" in answers[-1][0]
                     continue

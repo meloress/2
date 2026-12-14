@@ -981,10 +981,11 @@ class Runner:
                 await send(self.bot, uid, texts.LAST_WORDS_LATE)
             return True
         p = g.get(uid)
-        if g.pairs and p and p.alive and text.startswith("+"):  # 💞 juftga shaxsiy xabar
-            q = g.partner(uid)
-            if q and q.alive and text[1:].strip():
-                await send(self.bot, q.uid, texts.partner_msg(texts.dn(p), texts.said(text, entities, len(text) - len(text[1:].lstrip()))))
+        if g.pairs and p and p.alive and (text.startswith("+") or g.partner(uid)):  # 💞 juftga: + shart emas (egasining
+            q = g.partner(uid)  # talabi 2026-12-14) - paralar o'yinida faqat jufti bilan gaplashadi (mafiya chati ham yo'q)
+            body = text.lstrip("+").lstrip()
+            if q and q.alive and body:
+                await send(self.bot, q.uid, texts.partner_msg(texts.dn(p), texts.said(text, entities, len(text) - len(body))))
                 await send(self.bot, uid, texts.PARTNER_SENT)
             else:
                 await send(self.bot, uid, texts.NO_PARTNER)

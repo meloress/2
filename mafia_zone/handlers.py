@@ -217,11 +217,12 @@ def _in_game(r, uid: int) -> bool:
 
 @router.message(Command("leave"), GROUPS)
 async def cmd_leave(msg: Message):
-    """Faqat Pro (har qanday daraja; ro'yxatda ham, o'yinda ham): cheksiz va bepul."""
+    """Ro'yxatdan (o'yin boshlanmasdan) - hamma chiqa oladi (egasining talabi 2026-12-14);
+    o'yin paytida - faqat Pro (har qanday daraja): cheksiz va bepul."""
     r, u = RUNNERS.get(msg.chat.id), msg.from_user
     if not r or PLAYING.get(u.id) is not r:
         return await answer_me(msg, texts.NOT_IN_GAME)
-    if not pro.is_pro(u.id):
+    if r.game and not pro.is_pro(u.id):
         return await answer_me(msg, texts.leave_only_pro(u.id, u.full_name))
     await r.leave(u.id)
     await msg.answer(texts.left_game(u.id, u.full_name))

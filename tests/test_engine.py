@@ -466,6 +466,25 @@ def test_qorovul_and_podshoh():
     assert g.phase == FINISHED and g.winner == MAFIA
 
 
+def test_qorovul_saves_after_confirm():
+    """Tasdiq yoqiq: Qorovul himoyalagan odamga ovoz berilsa avval 👍/👎 chiqadi; rozi bo'lishsa - Qorovul qutqaradi,
+    rozi bo'lmasa - oddiy "rahm" (himoya ko'rinmaydi)."""
+    for yes, saved in ((True, True), (False, False)):
+        g = mk("don", "mafiya", "qorovul", "tinch", *["tinch"] * 5)
+        g.confirm = True
+        night(g, (3, "guard", 4))
+        g.start_voting()
+        g.cast_vote(1, 4), g.cast_vote(2, 4)
+        ev = g.resolve_vote()
+        assert g.phase == "confirm" and "guard_saved" not in kinds(ev) and "candidate" in kinds(ev)
+        for u in (5, 6, 7):
+            g.cast_confirm(u, yes)
+        ev = g.resolve_confirm()
+        assert g.get(4).alive and ("guard_saved" in kinds(ev)) == saved and ("spared" in kinds(ev)) != saved
+        if saved:
+            assert next(e for e in ev if e.kind == "guard_saved").data == {"yes": 3, "no": 0}
+
+
 def test_tulki_takes_first_voter():
     g = mk("don", "tulki", "tinch", "tinch", "tinch", "tinch", "tinch")
     night(g)

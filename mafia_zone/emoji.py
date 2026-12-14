@@ -17,6 +17,7 @@ log = logging.getLogger(__name__)
 VS16 = "️"
 IDS: dict[str, str] = {}  # oddiy emoji (VS16siz) -> custom_emoji_id
 ROLE_KEYS: set[str] = set()  # IDS dagi rol portretlari (load_roles); guruh o'chirsa - shular oddiy qoladi
+TEAM_ICONS = {"🏘", "🪙"}  # jamoa sarlavhalari: rol emojisi o'chirilsa - ular ham oddiy
 ROLES_OFF: set[int] = set()  # rol emojisi o'chirilgan guruhlar (role_emoji sozlamasi; db.save_group_settings yangilaydi)
 GROUP_OF = lambda chat_id: chat_id  # noqa: E731  shaxsiy chat -> o'yinchining guruhi (runner almashtiradi)
 _pattern: re.Pattern | None = None
@@ -45,8 +46,8 @@ def load_roles(ids: dict[str, str], icons: dict[str, str] | None = None) -> None
     from .engine.roles import ROLES
     load({ROLES[c].name.split()[0]: i for c, i in ids.items() if c in ROLES} | (icons or {}))
     portraits = set(ids.values())  # belgi rol portreti bilan bir xil bo'lsa (🤵 = Don) - u ham rol
-    ROLE_KEYS.clear()
-    ROLE_KEYS.update(k for k, v in IDS.items() if v in portraits)
+    ROLE_KEYS.clear()  # jamoa sarlavhalari (🏘 Tinch aholilar, 🪙 Yakka rollar) ham rollar qatori (egasining talabi)
+    ROLE_KEYS.update(k for k, v in IDS.items() if v in portraits or k in TEAM_ICONS)
 
 
 def roles_on(chat_id) -> bool:

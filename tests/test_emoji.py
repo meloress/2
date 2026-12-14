@@ -159,6 +159,9 @@ def test_group_can_turn_role_portraits_off():
     don, money = texts.role("don"), "💵 100"
     assert emoji.premiumize(don, roles=False) == don and "<tg-emoji" in emoji.premiumize(money, roles=False)
     assert "<tg-emoji" not in emoji.premiumize("🤵 Mafiya", roles=False)  # 🤵 = Don portreti - u ham rol
+    for head in ("🏘 Tinch aholilar - 5", "🪙 Yakka rollar - 1"):  # jamoa sarlavhalari ham oddiy
+        assert "<tg-emoji" not in emoji.premiumize(head, roles=False) and "<tg-emoji" in emoji.premiumize(head)
+    assert "<tg-emoji" in emoji.premiumize("🌙 💎 🛡", roles=False)
 
     async def go():
         await db.init()
