@@ -146,3 +146,49 @@ def test_captions_premiumized_too():
               EditMessageCaption(chat_id=1, message_id=2, caption="💣 chek")):
         asyncio.run(emoji.PremiumEmoji()(make_request, None, m))
         assert calls[-1].caption == '<tg-emoji emoji-id="777">💣</tg-emoji> chek', type(m).__name__
+
+
+def test_group_can_turn_role_portraits_off():
+    """/settings 🖼 Rol emojilari ❌: shu guruhda va shu guruh o'yinchisining shaxsiy chatida faqat rol portretlari
+    oddiy emoji (matn va tugma ikonkasi); 💵 🌙 kabi belgilar va boshqa guruhlar o'zgarmaydi; bazadan tiklanadi."""
+    import asyncio
+    from aiogram.methods import SendMessage
+    from aiogram.types import InlineKeyboardButton as B, InlineKeyboardMarkup as K
+    from mafia_zone import config, db, handlers, runner, texts
+    emoji.load_roles(config.ROLE_EMOJI, config.ICON_EMOJI)
+    don, money = texts.role("don"), "💵 100"
+    assert emoji.premiumize(don, roles=False) == don and "<tg-emoji" in emoji.premiumize(money, roles=False)
+    assert "<tg-emoji" not in emoji.premiumize("🤵 Mafiya", roles=False)  # 🤵 = Don portreti - u ham rol
+
+    async def go():
+        await db.init()
+        chat, other, uid = -99001, -99002, 99001
+        await db.group_settings(chat, "G")
+        s = await db.group_settings(chat)
+        assert s["role_emoji"] is True and "s:role_emoji" in str(handlers.settings_kb(s))
+        await db.save_group_settings(chat, {**s, "role_emoji": False})
+        sent = []
+
+        async def make_request(bot, method):
+            sent.append(method)
+            return "ok"
+        kb = K(inline_keyboard=[[B(text=f"{don} x", callback_data="a")]])
+        from types import SimpleNamespace
+        r = SimpleNamespace(chat_id=chat)
+        runner.PLAYING[uid] = r
+        try:
+            for c in (chat, uid, other):
+                await emoji.PremiumEmoji()(make_request, None, SendMessage(chat_id=c, text=f"{don} {money}", reply_markup=kb))
+        finally:
+            runner.PLAYING.pop(uid, None)
+        off_group, off_pm, on = sent
+        for m in (off_group, off_pm):  # rol oddiy, pul premium, tugmada rol ikonkasi yo'q
+            assert m.text.count("<tg-emoji") == 1 and config.ICON_EMOJI["💵"] in m.text
+            assert not m.reply_markup.inline_keyboard[0][0].icon_custom_emoji_id
+        assert on.text.count("<tg-emoji") == 2 and on.reply_markup.inline_keyboard[0][0].icon_custom_emoji_id
+        emoji.ROLES_OFF.clear()
+        await db.load_role_emoji()  # restartdan keyin ham o'chiq
+        assert chat in emoji.ROLES_OFF
+        await db.save_group_settings(chat, {**s, "role_emoji": True})
+        assert chat not in emoji.ROLES_OFF
+    asyncio.run(go())

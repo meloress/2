@@ -261,7 +261,7 @@ async def cmd_rules(msg: Message):
 TIMERS = {"lobby": "👥 Ro'yxat", "night": "🌙 Tun", "day": "🌆 Kun", "vote": "🗳 Ovoz"}  # chegara/qadam: config.TIMER_RANGES
 
 
-FLAGS = ("items", "afk", "confirm", "rank_tag")
+FLAGS = ("items", "afk", "confirm", "rank_tag", "role_emoji")
 
 
 def settings_text(s: dict) -> str:
@@ -277,6 +277,7 @@ def settings_kb(s: dict) -> Kb:
     rows.append([Btn(text=f"😴 AFK chiqarish: {'✅' if s['afk'] else '❌'}", callback_data="s:afk")])
     rows.append([Btn(text=f"🪢 Osishni tasdiqlash: {'✅' if s['confirm'] else '❌'}", callback_data="s:confirm")])
     rows.append([Btn(text=f"🏅 Unvon tegi: {'✅' if s['rank_tag'] else '❌'}", callback_data="s:rank_tag")])
+    rows.append([Btn(text=f"🖼 Rol emojilari: {'✅' if s.get('role_emoji', True) else '❌'}", callback_data="s:role_emoji")])
     rows.append([Btn(text="🎭 Rollar", callback_data="s:roles")])
     rows.append([Btn(text=texts.MOD_SETTINGS_BTN, callback_data="s:mod")])
     rows.append([Btn(text="❌ Yopish", callback_data="s:close")])
@@ -400,7 +401,7 @@ async def cb_settings(cq: CallbackQuery, bot: Bot):
             return await cq.answer(f"Chegara: {texts.dur(lo)} – {texts.dur(hi)}")
         s[key] = new
     elif key in FLAGS:
-        s[key] = not s.get(key)
+        s[key] = not s.get(key, True)  # yangi bayroq eski guruhda yo'q bo'lsa - standart yoqiq
     elif key == "r":
         code = parts[2]
         dis = set(s["disabled"])
@@ -468,17 +469,23 @@ async def cmd_send(msg: Message, bot: Bot, command: CommandObject):
     me = await _user(msg) if nums and len(nums) <= 2 and all(0 < x <= MAX_AMOUNT for x in nums) else None
     if me:
         u, reply = msg.from_user, msg.reply_to_message
+        if reply and getattr(reply, "forum_topic_created", None):  # mavzuli guruh: mavzu sarlavhasi - reply emas
+            reply = None
         target = reply.from_user if reply and not getattr(reply, "sender_chat", None) else None  # kanal posti - odam emas
         if len(nums) == 1 and target and not target.is_bot and target.id != u.id:
             await db.upsert_user(target.id, target.full_name, target.username)
             if await db.transfer(u.id, target.id, nums[0], cur):
                 await send(bot, msg.chat.id, texts.transfer_done(u.full_name, u.id, target.full_name, target.id,
                                                                  nums[0], cur))
+            else:  # jim qolmasin: buyruq o'chadi, odam nima bo'lganini bilmay qoladi
+                await answer_me(msg, texts.NO_DIAMONDS if cur == "diamonds" else texts.NO_MONEY)
         elif len(nums) == 1 and not reply or len(nums) == 2 and nums[1] <= nums[0]:
             per = nums[-1]
             parts = nums[0] // per
             gid = await db.create_giveaway(msg.chat.id, u.id, per, parts, cur)
-            if gid:
+            if not gid:
+                await answer_me(msg, texts.NO_DIAMONDS if cur == "diamonds" else texts.NO_MONEY)
+            else:
                 kb = Kb(inline_keyboard=[[Btn(text=texts.GIVEAWAY_BTN, callback_data=f"g:{gid}")]])
                 m = await send(bot, msg.chat.id, texts.giveaway(u.full_name, u.id, per, parts, (), cur), kb)
                 if m:

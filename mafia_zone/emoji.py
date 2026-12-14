@@ -16,6 +16,9 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 log = logging.getLogger(__name__)
 VS16 = "️"
 IDS: dict[str, str] = {}  # oddiy emoji (VS16siz) -> custom_emoji_id
+ROLE_KEYS: set[str] = set()  # IDS dagi rol portretlari (load_roles); guruh o'chirsa - shular oddiy qoladi
+ROLES_OFF: set[int] = set()  # rol emojisi o'chirilgan guruhlar (role_emoji sozlamasi; db.save_group_settings yangilaydi)
+GROUP_OF = lambda chat_id: chat_id  # noqa: E731  shaxsiy chat -> o'yinchining guruhi (runner almashtiradi)
 _pattern: re.Pattern | None = None
 
 
@@ -41,6 +44,13 @@ def load_roles(ids: dict[str, str], icons: dict[str, str] | None = None) -> None
     plus boshqa belgilar (config.ICON_EMOJI: oddiy emoji -> id)."""
     from .engine.roles import ROLES
     load({ROLES[c].name.split()[0]: i for c, i in ids.items() if c in ROLES} | (icons or {}))
+    portraits = set(ids.values())  # belgi rol portreti bilan bir xil bo'lsa (🤵 = Don) - u ham rol
+    ROLE_KEYS.clear()
+    ROLE_KEYS.update(k for k, v in IDS.items() if v in portraits)
+
+
+def roles_on(chat_id) -> bool:
+    return GROUP_OF(chat_id) not in ROLES_OFF
 
 
 async def load_pack(bot, name: str) -> None:
@@ -61,11 +71,17 @@ USER = "\u2063"
 SKIP = re.compile(r"<(a|code|pre|tg-emoji)\b.*?</\1>|" + USER + ".*?" + USER, re.S)
 
 
-def premiumize(html: str) -> str:
-    """Matndagi oddiy emoji -> to'plamdagi animatsion emoji. USER belgilari har doim olib tashlanadi."""
+def _tg(m: re.Match, roles: bool) -> str:
+    k = norm(m.group())
+    return m.group() if not roles and k in ROLE_KEYS else f'<tg-emoji emoji-id="{IDS[k]}">{m.group()}</tg-emoji>'
+
+
+def premiumize(html: str, roles: bool = True) -> str:
+    """Matndagi oddiy emoji -> to'plamdagi animatsion emoji (roles=False: rol portretlari oddiy qoladi).
+    USER belgilari har doim olib tashlanadi."""
     if not _pattern or not html:
         return html.replace(USER, "") if html else html
-    sub = lambda s: _pattern.sub(lambda m: f'<tg-emoji emoji-id="{IDS[norm(m.group())]}">{m.group()}</tg-emoji>', s)
+    sub = lambda s: _pattern.sub(lambda m: _tg(m, roles), s)
     out, i = [], 0
     for m in SKIP.finditer(html):
         out += [sub(html[i:m.start()]), m.group()]
@@ -73,19 +89,19 @@ def premiumize(html: str) -> str:
     return ("".join(out) + sub(html[i:])).replace(USER, "")
 
 
-def _icon_button(b: InlineKeyboardButton) -> InlineKeyboardButton:
+def _icon_button(b: InlineKeyboardButton, roles: bool = True) -> InlineKeyboardButton:
     if b.icon_custom_emoji_id or not _pattern:
         return b
     m = _pattern.match(b.text)
-    if not m or not b.text[m.end():].strip():
+    if not m or not b.text[m.end():].strip() or (not roles and norm(m.group()) in ROLE_KEYS):
         return b
     return b.model_copy(update={"text": b.text[m.end():].strip(), "icon_custom_emoji_id": IDS[norm(m.group())]})
 
 
-def iconize(kb):
+def iconize(kb, roles: bool = True):
     if not isinstance(kb, InlineKeyboardMarkup) or not _pattern:
         return kb
-    return InlineKeyboardMarkup(inline_keyboard=[[_icon_button(b) for b in row] for row in kb.inline_keyboard])
+    return InlineKeyboardMarkup(inline_keyboard=[[_icon_button(b, roles) for b in row] for row in kb.inline_keyboard])
 
 
 def unmark(kb):
@@ -138,8 +154,9 @@ class PremiumEmoji(BaseRequestMiddleware):
         method = method.model_copy(update=upd) if upd else method
         if DISABLED:
             return await make_request(bot, plain(method))
-        new = method.model_copy(update={"reply_markup": unmark(iconize(kb))}  # ism bilan boshlangan tugma ikonka olmaydi
-                                | ({_field(method): premiumize(text)} if text is not None else {}))
+        roles = roles_on(getattr(method, "chat_id", None))  # guruh rol emojisini o'chirgan bo'lsa - rollar oddiy
+        new = method.model_copy(update={"reply_markup": unmark(iconize(kb, roles))}  # ism bilan boshlangan tugma ikonka olmaydi
+                                | ({_field(method): premiumize(text, roles)} if text is not None else {}))
         if not _has_custom(new):
             return await make_request(bot, method)
         try:

@@ -7,7 +7,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-from . import config, pro
+from . import config, emoji, pro
 
 Json = JSON().with_variant(JSONB(), "postgresql")
 engine = create_async_engine(config.DATABASE_URL, pool_pre_ping=True,  # SQLite: qulf bo'lsa 30 s kutadi
@@ -533,6 +533,7 @@ async def init() -> None:
         await c.run_sync(_migrate)
     await load_settings()
     await load_pro()
+    await load_role_emoji()
 
 
 # ---------- foydalanuvchilar ----------
@@ -1073,6 +1074,15 @@ async def save_group_settings(chat_id: int, settings: dict) -> None:
     async with Session.begin() as s:
         g = await s.get(Group, chat_id)
         g.settings = dict(settings)
+    (emoji.ROLES_OFF.discard if settings.get("role_emoji", True) else emoji.ROLES_OFF.add)(chat_id)
+
+
+async def load_role_emoji() -> None:
+    """Rol emojisi o'chirilgan guruhlar xotiraga (emoji.ROLES_OFF; ponytail: hamma guruh o'qiladi - bir necha yuz)."""
+    async with Session() as s:
+        rows = (await s.execute(select(Group.chat_id, Group.settings))).all()
+    emoji.ROLES_OFF.clear()
+    emoji.ROLES_OFF.update(c for c, st in rows if (st or {}).get("role_emoji") is False)
 
 
 # ---------- o'yinlar ----------

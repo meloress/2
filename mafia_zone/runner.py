@@ -16,7 +16,7 @@ from aiogram.methods import EditMessageReplyMarkup, EditMessageText, SendAnimati
 from aiogram.types import (EphemeralMessageParameters, FSInputFile, InlineKeyboardButton as Btn, InlineKeyboardMarkup as Kb,
                            ReplyParameters)
 
-from . import config, db, pro, texts
+from . import config, db, emoji, pro, texts
 from .engine.game import AFK_LIMIT, CONFIRM, DAY, FINISHED, NIGHT, SKIP, VOTING, Game, couple_pairs
 from .engine.roles import ACTION_LABELS, MAFIA, NO_TARGET, ROLES
 from .engine.setup import MAX_PLAYERS, MIN_PLAYERS
@@ -24,6 +24,8 @@ from .engine.setup import MAX_PLAYERS, MIN_PLAYERS
 log = logging.getLogger(__name__)
 RUNNERS: dict[int, "Runner"] = {}  # chat_id -> Runner
 PLAYING: dict[int, "Runner"] = {}  # uid -> Runner (lobby yoki o'yin)
+# o'yinchining shaxsiy chati uning guruhi sozlamasiga bo'ysunadi (rol emojisi o'chiq guruh - rol kartasi ham oddiy)
+emoji.GROUP_OF = lambda chat_id: PLAYING[chat_id].chat_id if chat_id in PLAYING else chat_id
 NEXT: dict[int, set[int]] = defaultdict(set)  # chat_id -> /next obunachilari (ponytail: xotirada)
 BOT_USERNAME = ""
 

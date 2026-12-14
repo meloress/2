@@ -135,8 +135,12 @@ def fake_msg(uid, reply_uid=None):
 
     user = lambda i: SimpleNamespace(id=i, full_name=f"u{i}", username=None, is_bot=False)
     reply = SimpleNamespace(from_user=user(reply_uid)) if reply_uid else None
+    answered = []
+
+    async def answer(text, **kw):
+        answered.append(text)
     return SimpleNamespace(from_user=user(uid), chat=SimpleNamespace(id=-5), reply_to_message=reply,
-                           delete=delete), deleted
+                           delete=delete, answer=answer, answered=answered), deleted
 
 
 def test_send_command():
@@ -152,13 +156,24 @@ def test_send_command():
         assert not deleted and await bal(a) == 70 and await bal(b) == 30
 
         n = len(bot.sent)
-        for args in ("500", "abc", "0", "-5", "", "1 2 3"):  # yetmaydi yoki noto'g'ri: jim (buyruqni middleware o'chiradi)
+        for args in ("500", "abc", "0", "-5", "", "1 2 3"):  # yetmaydi yoki noto'g'ri: guruhga hech narsa chiqmaydi
             m, _ = fake_msg(a, reply_uid=b)
             await handlers.cmd_send(m, bot, cmd(args))
             assert len(bot.sent) == n and await bal(a) == 70, args
+            # yetmasa - faqat yozganga aytiladi (avval jim qolardi: "ishlamayapti" deb o'ylashardi)
+            assert m.answered == ([texts.NO_MONEY] if args == "500" else []), args
+        m, _ = fake_msg(a, reply_uid=b)
+        await handlers.cmd_send(m, bot, cmd("500 10"))  # tarqatmaga ham yetmaydi
+        assert m.answered == [texts.NO_MONEY] and await bal(a) == 70
+        m, _ = fake_msg(a)
+        m.reply_to_message = SimpleNamespace(from_user=SimpleNamespace(id=b, full_name="t", username=None, is_bot=False),
+                                             forum_topic_created=SimpleNamespace(name="Mafia"))
+        await handlers.cmd_send(m, bot, cmd("5"))  # mavzuli guruh: mavzu sarlavhasi reply emas -> tarqatma, b ga o'tkazma emas
+        assert await bal(a) == 65 and await bal(b) == 30 and "ulashmoqda" in bot.sent[-1]
+        n = len(bot.sent)
         m, deleted = fake_msg(a)  # reply'siz bitta son: bitta kishi hammasini oladi
-        await handlers.cmd_send(m, bot, cmd("10"))
-        assert not deleted and await bal(a) == 60 and "10</b> 💵 ulashmoqda" in bot.sent[-1]
+        await handlers.cmd_send(m, bot, cmd("5"))
+        assert not deleted and await bal(a) == 60 and "5</b> 💵 ulashmoqda" in bot.sent[-1]
         assert bot.pinned  # tarqatma qadaldi
 
         n = len(bot.sent)
@@ -168,7 +183,7 @@ def test_send_command():
 
         m, deleted = fake_msg(a)  # endi pul yo'q
         await handlers.cmd_send(m, bot, cmd("10 1"))
-        assert len(bot.sent) == n + 1
+        assert len(bot.sent) == n + 1 and m.answered == [texts.NO_MONEY]
     run(t())
 
 
