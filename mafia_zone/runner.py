@@ -52,6 +52,8 @@ async def _group_slot(chat_id: int) -> None:
         await asyncio.sleep(60.1 - (t - q[0]))
 
 
+LOBBY_BUMP, LOBBY_BUMP_GAP = 10, 30  # ro'yxatdan keyin odamlar 10 xabar yozsa - ro'yxat pastga qayta chiqadi
+# (egasining talabi 2026-12-14), lekin 30 s dan tez emas: faol guruhda pin/limit bilan to'lib ketmasin
 LOW_RESERVE = 5  # guruh limitining oxirgi joylari muhim xabarlarga (o'yin boshi, GIF, natijalar)
 
 
@@ -348,6 +350,8 @@ class Runner:
         self.lobby_msg: int | None = None
         self.lobby_deadline = 0.0
         self.lobby_dirty = False
+        self.lobby_msgs = 0  # ro'yxat xabaridan keyin odamlar yozgan xabarlar (handlers.drop_commands sanaydi)
+        self.lobby_posted = 0.0
         self.game: Game | None = None
         self.game_id: int | None = None
         self.meta: dict = {}  # deadline, confirm_msg
@@ -367,6 +371,7 @@ class Runner:
         async with self.post_lock:
             m = await send(self.bot, self.chat_id, self._lobby_text(), self._lobby_kb())
             self.lobby_msg = m.message_id if m else None
+            self.lobby_msgs, self.lobby_posted = 0, time.time()
             self.task = asyncio.create_task(self._lobby_loop())
             if self.lobby_msg:
                 await _call(self.bot.pin_chat_message, self.chat_id, self.lobby_msg, disable_notification=True)
@@ -390,6 +395,7 @@ class Runner:
             await _call(self.bot.delete_message, self.chat_id, m.message_id)
             return
         self.lobby_msg = m.message_id
+        self.lobby_msgs, self.lobby_posted = 0, time.time()
         await db.save_lobby(self.chat_id, self.lobby_msg)
         if old:
             await _call(self.bot.delete_message, self.chat_id, old)
@@ -423,6 +429,11 @@ class Runner:
             await asyncio.sleep(1)
             # oxirgi daqiqada soniya sanaladi: har 10 s yangilanadi (guruh xabar limitini yemasin)
             every = 10 if self.lobby_deadline - time.time() < 70 else 30
+            if (self.lobby_msg and self.lobby_msgs >= LOBBY_BUMP and time.time() - self.lobby_posted >= LOBBY_BUMP_GAP
+                    and group_free(self.chat_id) > LOW_RESERVE):  # yozishmalar orasida tepada qoldi - pastga
+                await self.repost_lobby()
+                last_edit = time.time()  # yangi xabar o'zi yangi - darhol tahrir kerak emas
+                continue
             if (self.lobby_msg and group_free(self.chat_id) > LOW_RESERVE  # o'yin boshi xabarlariga joy qolsin
                     and (self.lobby_dirty and time.time() - last_edit > 5 or time.time() - last_edit > every)):
                 self.lobby_dirty, last_edit = False, time.time()
@@ -927,12 +938,12 @@ class Runner:
             me = g.get(uid)
             for m in g.teammates(uid):
                 if m.alive:
-                    await send(self.bot, m.uid, texts.mafia_voted(texts.dn(me), texts.dn(g.get(target))))
+                    await send(self.bot, m.uid, texts.mafia_voted(texts.pm(g, me.uid), texts.pm(g, target)))
         if kind == "pair":  # Aka/Uka bir nishonni tanlashi kerak - tanlov akasi/ukasiga ko'rinadi
             me = g.get(uid)
             for m in g.players:
                 if m.alive and m.uid != uid and m.role in ("aka", "uka"):
-                    await send(self.bot, m.uid, texts.pair_picked(me.role, texts.dn(me), texts.dn(g.get(target))))
+                    await send(self.bot, m.uid, texts.pair_picked(me.role, texts.pm(g, me.uid), texts.pm(g, target)))
         return True
 
     async def _blast(self, uid: int, day: int, target: int) -> bool:
@@ -985,7 +996,7 @@ class Runner:
             q = g.partner(uid)  # talabi 2026-12-14) - paralar o'yinida faqat jufti bilan gaplashadi (mafiya chati ham yo'q)
             body = text.lstrip("+").lstrip()
             if q and q.alive and body:
-                await send(self.bot, q.uid, texts.partner_msg(texts.dn(p), texts.said(text, entities, len(text) - len(body))))
+                await send(self.bot, q.uid, texts.partner_msg(texts.pm(g, p.uid), texts.said(text, entities, len(text) - len(body))))
                 await send(self.bot, uid, texts.PARTNER_SENT)
             else:
                 await send(self.bot, uid, texts.NO_PARTNER)
@@ -993,13 +1004,13 @@ class Runner:
         if p and not p.alive:  # 👻 o'liklar chati
             for d in g.players:
                 if not d.alive and d.uid != uid:
-                    await send(self.bot, d.uid, texts.ghost(texts.dn(p), texts.said(text, entities)))
+                    await send(self.bot, d.uid, texts.ghost(texts.pm(g, p.uid), texts.said(text, entities)))
             return True
         if g.phase != NIGHT or not p or not (p.team == MAFIA or p.role in ("komissar", "serjant")):
             return False
         for m in g.teammates(uid):
             if m.alive:
-                await send(self.bot, m.uid, texts.relay(texts.dn(p), texts.said(text, entities)))
+                await send(self.bot, m.uid, texts.relay(texts.pm(g, p.uid), texts.said(text, entities)))
         dn = g.by_role("donishmand")
         if dn and dn.uid != uid:
             await send(self.bot, dn.uid, texts.overheard(texts.said(text, entities)))

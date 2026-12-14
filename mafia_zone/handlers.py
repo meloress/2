@@ -64,6 +64,11 @@ async def drop_commands(handler, msg: Message, data):
             return
     except Exception:
         log.exception("moderatsiya")
+    r = RUNNERS.get(getattr(msg.chat, "id", None))
+    if r and not r.game and r.lobby_msg and not (msg.text or "").startswith("/") and not (
+            getattr(msg, "new_chat_members", None) or getattr(msg, "left_chat_member", None)
+            or getattr(msg, "pinned_message", None)):
+        r.lobby_msgs += 1  # ro'yxat ochiq: 10 xabardan keyin pastga qayta chiqadi (Runner._lobby_loop)
     try:
         return await handler(msg, data)
     finally:
@@ -690,7 +695,7 @@ async def cb_vote(cq: CallbackQuery):
             return await cq.answer("✅ Ovozingiz allaqachon qabul qilingan")
         return await cq.answer("❌ Ovoz bera olmaysiz")
     t = r.game.get(int(target)) if int(target) else None
-    via = await cq_edit(cq, r, texts.vote_chosen(texts.dn(t) if t else None))
+    via = await cq_edit(cq, r, texts.vote_chosen(texts.mention(t.uid, t.name) if t else None))
     await r.drop_prompt(cq.from_user.id, via)
     await cq.answer()
 
@@ -1445,7 +1450,7 @@ async def cb_action(cq: CallbackQuery):
     if not await r.on_action(cq.from_user.id, int(day), kind, int(target)):
         return await cq.answer("❌ Bu harakat mumkin emas")
     t = r.game.get(int(target)) if int(target) else None
-    via = await cq_edit(cq, r, texts.SKIPPED_NIGHT if kind == "skip" else texts.CHOSEN.get(kind) or texts.chosen(texts.dn(t) if t else None))
+    via = await cq_edit(cq, r, texts.SKIPPED_NIGHT if kind == "skip" else texts.CHOSEN.get(kind) or texts.chosen(texts.mention(t.uid, t.name) if t else None))
     await r.drop_prompt(cq.from_user.id, via)
     await cq.answer()
 

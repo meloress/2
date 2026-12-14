@@ -1092,6 +1092,52 @@ def test_deleted_lobby_is_reposted():
     asyncio.run(go())
 
 
+def test_lobby_bumps_down_after_ten_messages(monkeypatch):
+    """Ro'yxatdan keyin odamlar 10 xabar yozsa - ro'yxat pastga qayta chiqadi; buyruqlar sanalmaydi."""
+    import time
+    from types import SimpleNamespace
+    from mafia_zone import handlers, moderation
+
+    class PinBot(FakeBot):
+        async def delete_message(self, *a, **kw):
+            return True
+
+        async def pin_chat_message(self, *a, **kw):
+            return True
+
+    async def no_mod(*a):
+        return False
+
+    async def nothing(*a, **kw):
+        return None
+
+    monkeypatch.setattr(moderation, "auto", no_mod)
+
+    async def go():
+        await db.init()
+        bot, chat = PinBot(), -4546
+        r = runner.Runner(bot, chat, {"lobby": 60})
+        r._start_game = nothing
+        try:
+            r.lobby_msg, r.lobby_posted = 5, 0.0
+            msg = lambda t: SimpleNamespace(chat=SimpleNamespace(id=chat, type="supergroup"), text=t,
+                                            sender_chat=None, message_id=1, delete=nothing)
+            for t in ["/game"] * 3 + ["salom"] * 9:
+                await handlers.drop_commands(nothing, msg(t), {"bot": bot})
+            assert r.lobby_msgs == 9
+            r.lobby_deadline = time.time() + 1.5
+            await r._lobby_loop()
+            assert r.lobby_msg == 5  # 9 ta - hali yo'q
+            await handlers.drop_commands(nothing, msg("salom"), {"bot": bot})
+            r.lobby_deadline = time.time() + 1.5
+            await r._lobby_loop()
+            assert r.lobby_msg != 5 and r.lobby_msgs == 0
+        finally:
+            r.close()
+
+    asyncio.run(go())
+
+
 def test_couple_game_through_runner():
     """/couplegame: juftlar birga; parasi yo'q / jufti kelmaganlar shu o'yin uchun tasodifiy juft bo'ladi (toq - bittasi
     chiqariladi, bazada para bo'lmaydi); oxirgi tirik juft yutadi."""

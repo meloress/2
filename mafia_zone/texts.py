@@ -278,9 +278,9 @@ def mates_card(g: Game, uid: int) -> str | None:
     parts = []
     if mates := g.teammates(uid):
         parts.append("🤝 <b>Sheriklaringizni eslab qoling!</b>\n" + "\n".join(
-            f"{escape(dn(m))} - {role(m.role)}" + ("" if m.alive else " 💀") for m in mates))
+            f"{mention(m.uid, m.name)} - {role(m.role)}" + ("" if m.alive else " 💀") for m in mates))
     if q := g.partner(uid):
-        parts.append(f"💞 <b>Juftingiz:</b> {escape(dn(q))} - {role(q.role)}" + ("" if q.alive else " 💀")
+        parts.append(f"💞 <b>Juftingiz:</b> {mention(q.uid, q.name)} - {role(q.role)}" + ("" if q.alive else " 💀")
                      + "\n<i>Unga yozish: shu yerga yozing - xabaringiz faqat juftingizga boradi.</i>")
     return "\n\n".join(parts) or None
 
@@ -444,16 +444,16 @@ CHOSEN = {"dig": "👷‍♂️ Tunnel qazilmoqda...", "sacrifice": "🔥 Siz o'
 
 
 def chosen(name: str | None) -> str:
-    return f"✅ Siz <b>{escape(name)}</b>ni tanladingiz" if name else "✅ Tanlovingiz qabul qilindi"
+    return f"✅ Siz <b>{name}</b>ni tanladingiz" if name else "✅ Tanlovingiz qabul qilindi"
 
 
 def mafia_voted(voter: str, target: str) -> str:
-    return f"🤵 {escape(voter)} → <b>{escape(target)}</b> ga ovoz berdi"
+    return f"🤵 {voter} → <b>{target}</b> ga ovoz berdi"
 
 
 def pair_picked(code: str, voter: str, target: str) -> str:
     """Aka/Uka tanlovi sherigiga: bir nishonni tanlasalar - nishon o'ladi."""
-    return f"{role(code)} {escape(voter)} → <b>{escape(target)}</b>ni tanladi"
+    return f"{role(code)} {voter} → <b>{target}</b>ni tanladi"
 
 
 USER_MARK = "\u2063"  # = emoji.USER: o'yinchi yozgan qism animatsion emoji'ga almashtirilmaydi
@@ -481,7 +481,7 @@ def said(text: str, entities=None, skip: int = 0) -> str:
 
 def relay(name: str, text: str) -> str:
     """text - said() natijasi."""
-    return f"<b>{escape(name)}</b>:\n{text}"
+    return f"<b>{name}</b>:\n{text}"
 
 
 def overheard(text: str) -> str:
@@ -702,7 +702,7 @@ HUNT_NO = "❌ Endi o'ldira olmaysiz"
 def hunt_pm(g: Game, target: int, shown: str) -> str:
     """Ovchiga tongda: tanlagan odamining roli (tekshiruvdagidek ko'rinadi) va tanlov - o'ldirish yoki rahm."""
     from .engine.game import HUNT_FINE
-    return (f"🏹 <b>{nm(g, target)}</b> — {role(shown)}\n\n"
+    return (f"🏹 <b>{pm(g, target)}</b> — {role(shown)}\n\n"
             f"Osish boshlanguncha uni o'ldirishingiz mumkin.\n"
             f"⚠️ Tinchni o'ldirsangiz — <b>{HUNT_FINE[0]}–{HUNT_FINE[1]} 💵</b> jarima.")
 
@@ -735,7 +735,7 @@ def confirm_result(g: Game) -> str:
 
 
 def partner_msg(name: str, text: str) -> str:
-    return f"💞 <b>{escape(name)}</b> (juftingiz): {text}"
+    return f"💞 <b>{name}</b> (juftingiz): {text}"
 
 
 PARTNER_SENT = "💞 Juftingizga yuborildi."
@@ -744,7 +744,7 @@ NO_PARTNER = "💔 Sizda tirik juft yo'q."
 
 
 def ghost(name: str, text: str) -> str:
-    return f"👻 <b>{escape(name)}</b> (narigi dunyodan): {text}"
+    return f"👻 <b>{name}</b> (narigi dunyodan): {text}"
 
 
 def players(g: Game) -> str:
@@ -1371,7 +1371,7 @@ def vote_pm(g: Game) -> str:
 
 
 def vote_chosen(name: str | None) -> str:
-    return f"✅ Ovozingiz: <b>{escape(name)}</b>" if name else "✅ Siz hech kimga ovoz bermadingiz"
+    return f"✅ Ovozingiz: <b>{name}</b>" if name else "✅ Siz hech kimga ovoz bermadingiz"
 
 
 def death_pm(hanged: bool, hunted: bool = False, collapsed: bool = False) -> str:
