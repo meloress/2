@@ -1119,7 +1119,7 @@ def test_lobby_bumps_down_after_ten_messages(monkeypatch):
         r = runner.Runner(bot, chat, {"lobby": 60})
         r._start_game = nothing
         try:
-            r.lobby_msg, r.lobby_posted = 5, 0.0
+            r.lobby_msg = 5
             msg = lambda t: SimpleNamespace(chat=SimpleNamespace(id=chat, type="supergroup"), text=t,
                                             sender_chat=None, message_id=1, delete=nothing)
             for t in ["/game"] * 3 + ["salom"] * 9:

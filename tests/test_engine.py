@@ -38,6 +38,12 @@ def test_komissar_only_checks_first_night():
     g.start_voting()
     g.resolve_vote()
     assert g.day == 2 and g.available_actions(1) == ["check", "shoot"] and g.submit(1, "shoot", 2)
+    g = mk("komissar", "don", "serjant", "tinch", "tinch")
+    g.day = 2  # Serjant otish ro'yxatida yo'q (tekshirishda bor)
+    assert 3 not in g.targets(1, "shoot") and 3 in g.targets(1, "check") and not g.submit(1, "shoot", 3)
+    g = mk("komissar", "don", "tinch", "tinch", "tinch")
+    g.couple_mode = True  # 💞 paralar o'yini: 1-tundan tekshirish ham, otish ham
+    assert g.day == 1 and g.available_actions(1) == ["check", "shoot"] and g.submit(1, "shoot", 2)
 
 
 def vote(g, *pairs):

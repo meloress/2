@@ -234,7 +234,9 @@ class Game:
             return []
         if p.role == "gazabkor" and p.kills < GAZAB_KILLS:
             return ["rage"]
-        if p.role == "komissar" and self.day == 1:  # 1-tun faqat tekshiradi, otish 2-tundan (egasi talabi, 2026-11-25)
+        # 1-tun faqat tekshiradi, otish 2-tundan (egasi talabi, 2026-11-25); 💞 paralar o'yinida 1-tundan otadi ham
+        # (u yerda jamoa yo'q - ko'proq o'ldirish kerak, egasining talabi 2026-12-15)
+        if p.role == "komissar" and self.day == 1 and not self.couple_mode:
             return ["check"]
         return list(ROLES[p.role].actions)
 
@@ -255,6 +257,8 @@ class Game:
             if self.sideless:  # tomonlar yo'q: o'zi (va paralar o'yinida jufti) dan boshqa hamma
                 return [x.uid for x in alive if x.uid not in (uid, self.pairs.get(uid) if self.couple_mode else None)]
             return [x.uid for x in alive if x.team != MAFIA]
+        if kind == "shoot" and not self.sideless:  # Komissar o'z Serjantini (sherigi) otmaydi (egasining talabi 2026-12-15)
+            return [x.uid for x in alive if x.uid != uid and x.role != "serjant"]
         return [x.uid for x in alive if x.uid != uid]
 
     def submit(self, uid: int, kind: str, target: int | None = None) -> bool:

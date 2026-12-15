@@ -52,8 +52,8 @@ async def _group_slot(chat_id: int) -> None:
         await asyncio.sleep(60.1 - (t - q[0]))
 
 
-LOBBY_BUMP, LOBBY_BUMP_GAP = 10, 30  # ro'yxatdan keyin odamlar 10 xabar yozsa - ro'yxat pastga qayta chiqadi
-# (egasining talabi 2026-12-14), lekin 30 s dan tez emas: faol guruhda pin/limit bilan to'lib ketmasin
+LOBBY_BUMP = 10  # ro'yxatdan keyin odamlar 10 xabar yozsa - ro'yxat pastga qayta chiqadi; vaqtga qaralmaydi
+# (egasining talabi 2026-12-14/15), faqat guruh limiti tugab qolganda keyinroq
 LOW_RESERVE = 5  # guruh limitining oxirgi joylari muhim xabarlarga (o'yin boshi, GIF, natijalar)
 
 
@@ -354,7 +354,6 @@ class Runner:
         self.lobby_deadline = 0.0
         self.lobby_dirty = False
         self.lobby_msgs = 0  # ro'yxat xabaridan keyin odamlar yozgan xabarlar (handlers.drop_commands sanaydi)
-        self.lobby_posted = 0.0
         self.game: Game | None = None
         self.game_id: int | None = None
         self.meta: dict = {}  # deadline, confirm_msg
@@ -374,7 +373,7 @@ class Runner:
         async with self.post_lock:
             m = await send(self.bot, self.chat_id, self._lobby_text(), self._lobby_kb())
             self.lobby_msg = m.message_id if m else None
-            self.lobby_msgs, self.lobby_posted = 0, time.time()
+            self.lobby_msgs = 0
             self.task = asyncio.create_task(self._lobby_loop())
             if self.lobby_msg:
                 await _call(self.bot.pin_chat_message, self.chat_id, self.lobby_msg, disable_notification=True)
@@ -398,7 +397,7 @@ class Runner:
             await _call(self.bot.delete_message, self.chat_id, m.message_id)
             return
         self.lobby_msg = m.message_id
-        self.lobby_msgs, self.lobby_posted = 0, time.time()
+        self.lobby_msgs = 0
         await db.save_lobby(self.chat_id, self.lobby_msg)
         if old:
             await _call(self.bot.delete_message, self.chat_id, old)
@@ -432,7 +431,7 @@ class Runner:
             await asyncio.sleep(1)
             # oxirgi daqiqada soniya sanaladi: har 10 s yangilanadi (guruh xabar limitini yemasin)
             every = 10 if self.lobby_deadline - time.time() < 70 else 30
-            if (self.lobby_msg and self.lobby_msgs >= LOBBY_BUMP and time.time() - self.lobby_posted >= LOBBY_BUMP_GAP
+            if (self.lobby_msg and self.lobby_msgs >= LOBBY_BUMP
                     and group_free(self.chat_id) > LOW_RESERVE):  # yozishmalar orasida tepada qoldi - pastga
                 await self.repost_lobby()
                 last_edit = time.time()  # yangi xabar o'zi yangi - darhol tahrir kerak emas
