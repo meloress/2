@@ -182,18 +182,6 @@ def couple_dropped(dropped: list[tuple[int, str]]) -> str:
     return f"💔 {bold('Juft topilmadi:')} " + ", ".join(mention(u, n) for u, n in dropped)
 
 
-def couple_started(g: Game) -> str:
-    """Tasodifiy juftlar ham ❤️ bilan (o'yin tugagach para bo'lib qolmaydi)."""
-    done, rows = set(), []
-    for p in g.players:
-        if p.uid in done:
-            continue
-        q = g.partner(p.uid)
-        done |= {p.uid, q.uid}
-        rows.append(f"❤️ {mention(p.uid, p.name)} + {mention(q.uid, q.name)}")
-    return f"❤️ 𝐏𝐚𝐫𝐚𝐥𝐚𝐫 𝐨'𝐲𝐢𝐧𝐢 𝐛𝐨𝐬𝐡𝐥𝐚𝐧𝐝𝐢!\n\n" + "\n".join(rows) + "\n\n" + alive_composition(g)
-
-
 NEED_PLAYERS = "😔 O'yinchilar yetarli emas (kamida <b>4</b> kishi kerak).\n<b>O'yin bekor qilindi.</b>"
 GAME_EXISTS = "⚠️ Bu guruhda o'yin allaqachon ketmoqda."
 NOT_ADMIN_WARN = "⚠️ Botni admin qiling (xabarlarni o'chirish huquqi bilan), aks holda tungi xabarlarni o'chira olmayman."

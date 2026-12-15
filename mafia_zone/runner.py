@@ -525,10 +525,9 @@ class Runner:
         for uid, item in spent:
             await db.change_item(uid, item, -1)
         role_kb = Kb(inline_keyboard=[[Btn(text=texts.ROLE_BTN, callback_data=f"r:{self.game_id}")]])
-        if self.couple and self.lobby_msg:  # paralar ro'yxati tepada qoladi
-            await edit(self.bot, self.chat_id, self.lobby_msg, texts.couple_started(self.game), role_kb)
-        else:  # oddiy o'yin: ro'yxat xabari o'chadi -> "O'YIN BOSHLANDI" -> Tun GIF -> tiriklar va tarkib
-            await self._drop_lobby_msg()
+        # ro'yxat xabari o'chadi -> "O'YIN BOSHLANDI" -> Tun GIF -> tiriklar va tarkib (paralar o'yinida ham:
+        # juftlar tiriklar ro'yxatida bir qatorda - egasining talabi 2026-12-15)
+        await self._drop_lobby_msg()
         await send(self.bot, self.chat_id, texts.GAME_STARTED, role_kb)  # botga o'tmasdan rolni ko'rish
 
         # rol, keyin sheriklar alohida; fonda - Tun GIF'i kartalar tugashini kutmaydi
@@ -978,6 +977,18 @@ class Runner:
         if self.last_words.get(uid) == deadline:
             del self.last_words[uid]
             await send(self.bot, uid, texts.LAST_WORDS_TIMEOUT)
+
+    async def on_private_media(self, uid: int, msg_id: int) -> bool:
+        """👻 O'liklar chatiga stiker/GIF/ovozli/dumaloq video: har o'likka sarlavha + nusxa (egasining talabi 2026-12-15)."""
+        g = self.game
+        p = g.get(uid) if g else None
+        if not p or p.alive or uid in self.last_words:
+            return False
+        for d in g.players:
+            if not d.alive and d.uid != uid and d.uid < FAKE_BASE:
+                await send(self.bot, d.uid, texts.ghost(texts.pm(g, p.uid), ""))
+                await _call(self.bot.copy_message, d.uid, uid, msg_id)
+        return True
 
     async def on_private_text(self, uid: int, text: str, entities=None) -> bool:
         """text - oddiy matn (mantiq uchun); ko'rsatishda texts.said: premium emoji saqlanadi."""

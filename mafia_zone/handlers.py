@@ -1597,6 +1597,13 @@ async def cmd_give(msg: Message, command: CommandObject):
     await msg.answer("✅")
 
 
+@router.message(PRIVATE, F.sticker | F.animation | F.voice | F.video_note)
+async def on_private_media(msg: Message):
+    """O'lgan o'yinchining stikeri/GIF/ovozli xabari narigi dunyodagilarga boradi."""
+    if r := PLAYING.get(msg.from_user.id):
+        await r.on_private_media(msg.from_user.id, msg.message_id)
+
+
 @router.message(PRIVATE, F.text)
 async def on_private_text(msg: Message):
     if (ask := ASK.pop(msg.from_user.id, None)) and not msg.text.startswith("/"):

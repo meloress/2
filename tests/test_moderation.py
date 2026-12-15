@@ -331,6 +331,27 @@ def test_report_and_admins():
     run(t())
 
 
+def test_admins_owner_only_group():
+    """Panelda admins_owner yoqilgan guruh: .admins faqat guruh egasida, boshqalarga (adminlarga ham) hech narsa."""
+    async def t():
+        chat, bot = -8106, Bot(admins=(ADMIN, OTHER))
+        await db.group_settings(chat, "G")
+        await db.save_group_settings(chat, {**await db.group_settings(chat), "admins_owner": True})
+        mod.forget(chat)
+        mod._calls.clear()
+        n, e = len(bot.sent), len(bot.eph)
+        for uid in (ADMIN, MEMBER):
+            await mod.cmd_admins(gmsg(bot, chat, uid), bot)
+        assert len(bot.sent) == n and len(bot.eph) == e  # jim
+        member = bot.get_chat_member
+        bot.get_chat_member = lambda c, u: asyncio.sleep(0, NS(status="creator")) if u == OWNER_ID else member(c, u)
+        await mod.cmd_admins(gmsg(bot, chat, OWNER_ID), bot)
+        assert [x for x in bot.sent[n:] if x[0] == chat]  # egasi chaqira oladi
+        await db.save_group_settings(chat, {**await db.group_settings(chat), "admins_owner": False})
+        mod.forget(chat)
+    run(t())
+
+
 def test_info():
     async def t():
         chat, bot = -8104, Bot()

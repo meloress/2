@@ -562,6 +562,10 @@ async def cmd_admins(msg: Message, bot: Bot):
     if not msg.from_user or (msg.sender_chat and not _anon_admin(msg)):
         return
     chat = msg.chat
+    if (await settings(chat.id))[0].get("admins_owner"):  # panelda yoqilgan guruh: faqat egasi, boshqalarga hech narsa
+        m = await _call(bot.get_chat_member, chat.id, msg.from_user.id)
+        if getattr(m, "status", None) != "creator":
+            return
     if _limited("admins", chat.id, msg.from_user.id):
         return await me_only(msg, texts.ADMINS_WAIT)
     admins = [a.user for a in await _call(bot.get_chat_administrators, chat.id) or []

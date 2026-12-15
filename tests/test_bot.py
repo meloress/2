@@ -1185,12 +1185,15 @@ def test_couple_game_through_runner():
             else:  # shu o'yin uchun tasodifiy juft, bazada para emas
                 assert g.pairs[uids[-2]] == single and g.pairs[single] == uids[-2] and len(g.players) == 2 * k + 2
                 assert await db.partner(single) is None and await db.partner(uids[-2]) == uids[-1]
-                assert any("𝐛𝐨𝐬𝐡𝐥𝐚𝐧𝐝𝐢!" in t and t.count("\n❤️ ") == k + 1 for _, t in bot.sent[n0:])
+                # boshlanishda alohida juftlar ro'yxati yo'q (oddiy o'yindek); juftlar tiriklar ro'yxatida
+                group = [t or "" for c, t in bot.sent[n0:] if c == chat]
+                assert not any("𝐏𝐚𝐫𝐚𝐥𝐚𝐫 𝐨'𝐲𝐢𝐧𝐢 𝐛𝐨𝐬𝐡𝐥𝐚𝐧𝐝𝐢" in t for t in group)
+                assert any(sum(ln.startswith("❤️ ") and " + " in ln for ln in t.split("\n")) == k + 1 for t in group)
             won = {p.uid for p in g.players if p.won}
             assert g.winner == "draw" and not won or len(won) == 2 and g.pairs[min(won)] == max(won)
         for _, text in bot.sent:
             assert_telegram_html(text)
-        assert any(t.startswith("❤️ 𝐏𝐚𝐫𝐚𝐥𝐚𝐫") and "𝐛𝐨𝐬𝐡𝐥𝐚𝐧𝐝𝐢!" in t for _, t in bot.sent)
+        assert not any((t or "").startswith("❤️ 𝐏𝐚𝐫𝐚𝐥𝐚𝐫") and "𝐛𝐨𝐬𝐡𝐥𝐚𝐧𝐝𝐢!" in t for _, t in bot.sent)
         assert any("Juftingiz" in t for _, t in bot.sent)
 
     asyncio.run(go())
@@ -1215,6 +1218,33 @@ def test_partner_chat_with_plus():
         alive = texts.alive_list(r.game)
         assert alive.count("❤️") == 1 and " + " in alive and alive.count("\n") == len(r.game.players) - 1
         assert "+</b>" not in texts.mates_card(r.game, 1)
+        r.close()
+
+    asyncio.run(go())
+
+
+def test_ghost_media_goes_to_the_dead():
+    """O'lik yuborgan stiker/GIF/ovozli xabar: boshqa o'liklarga sarlavha + nusxa; tiriklarga emas; tirik yuborsa - hech narsa."""
+    from mafia_zone.engine.game import Game
+
+    class CopyBot(FakeBot):
+        copied = []
+
+        async def copy_message(self, chat_id, from_chat_id, message_id, **kw):
+            self.copied.append((chat_id, from_chat_id, message_id))
+            return SimpleNamespace(message_id=1)
+
+    async def go():
+        bot = CopyBot()
+        r = runner.Runner(bot, -4648, {})
+        r.game = Game.create(-4648, [(i, f"p{i}") for i in range(1, 7)], 3)
+        for u in (1, 2, 3):
+            r.game.get(u).alive = False
+        assert await r.on_private_media(1, 55)
+        assert sorted(bot.copied) == [(2, 1, 55), (3, 1, 55)]
+        assert {c for c, t in bot.sent if "narigi dunyodan" in t} == {2, 3}
+        bot.copied.clear()
+        assert not await r.on_private_media(4, 56) and not bot.copied  # tirik
         r.close()
 
     asyncio.run(go())
