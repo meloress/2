@@ -25,6 +25,24 @@ def couple_pairs(uids: list[int], partners: dict[int, int]) -> dict[int, int]:
     inside = set(uids)
     return {u: p for u, p in partners.items() if u in inside and p in inside and partners.get(p) == u}
 
+def random_pairs(uids: list[int], genders: dict[int, str], rng: random.Random) -> dict[int, int]:
+    """Parasizlarni tasodifiy juftlash: iloji boricha o'g'il bola ("m") qiz bola ("f") bilan (egasining talabi
+    2026-12-15); ortganlari va jinsini tanlamaganlar o'zaro. Toq bo'lsa - bittasi juftsiz qoladi."""
+    m = [u for u in uids if genders.get(u) == "m"]
+    f = [u for u in uids if genders.get(u) == "f"]
+    rng.shuffle(m)
+    rng.shuffle(f)
+    k = min(len(m), len(f))
+    pairs = {}
+    for a, b in zip(m[:k], f[:k]):
+        pairs[a], pairs[b] = b, a
+    rest = m[k:] + f[k:] + [u for u in uids if genders.get(u) not in ("m", "f")]
+    rng.shuffle(rest)
+    for a, b in zip(rest[::2], rest[1::2]):
+        pairs[a], pairs[b] = b, a
+    return pairs
+
+
 # Konchi o'ljasi: (ehtimol, dan, gacha). Foizlar o'yinchilarga ko'rsatilmaydi
 # 2026-11-11 egasining talabi: 151-300 - 40%, qolganlari shunga moslab (avval 60/25/10/4/0.8/0.2)
 DIG_DOLLARS = [(0.20, 10, 50), (0.25, 51, 150), (0.40, 151, 300), (0.10, 301, 500), (0.04, 501, 1000),

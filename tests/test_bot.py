@@ -1224,7 +1224,7 @@ def test_partner_chat_with_plus():
 
 
 def test_ghost_media_goes_to_the_dead():
-    """O'lik yuborgan stiker/GIF/ovozli xabar: boshqa o'liklarga sarlavha + nusxa; tiriklarga emas; tirik yuborsa - hech narsa."""
+    """O'lik Pro yuborgan stiker/GIF/ovozli xabar: boshqa o'liklarga sarlavha + nusxa; tiriklarga emas; tirik yuborsa - hech narsa."""
     from mafia_zone.engine.game import Game
 
     class CopyBot(FakeBot):
@@ -1240,12 +1240,95 @@ def test_ghost_media_goes_to_the_dead():
         r.game = Game.create(-4648, [(i, f"p{i}") for i in range(1, 7)], 3)
         for u in (1, 2, 3):
             r.game.get(u).alive = False
-        assert await r.on_private_media(1, 55)
+        assert await r.on_private_media(1, 55)  # Pro emas - yuborilmaydi, Pro taklifi
+        assert not bot.copied and bot.sent[-1] == (1, texts.GHOST_MEDIA_PRO)
+        from datetime import timedelta
+        pro.set_user(1, db.now() + timedelta(days=3), None, 1)
+        try:
+            assert await r.on_private_media(1, 55)
+        finally:
+            pro.set_user(1, None, None)
         assert sorted(bot.copied) == [(2, 1, 55), (3, 1, 55)]
         assert {c for c, t in bot.sent if "narigi dunyodan" in t} == {2, 3}
         bot.copied.clear()
         assert not await r.on_private_media(4, 56) and not bot.copied  # tirik
         r.close()
+
+    asyncio.run(go())
+
+
+def test_couple_join_asks_gender_once():
+    """Paralar ro'yxati: parasiz qo'shilganda guruhda faqat o'ziga jins tanlovi (bir marta); /couple juftiga yo'q."""
+    from mafia_zone import handlers
+
+    async def go():
+        await db.init()
+        bot, chat = FakeBot(), -4650
+        a, b, c = range(9_300_001, 9_300_004)
+        for u in (a, b, c):
+            runner.PLAYING.pop(u, None)
+            await db.upsert_user(u, f"p{u}", None)
+            await db.break_couple(u)
+        assert await db.make_couple(b, c)
+        r = runner.Runner(bot, chat, {"lobby": 60}, couple=True)
+        said = []
+
+        async def answer(text=None, **kw):
+            said.append(text)
+        try:
+            for u in (a, a, b):
+                m = SimpleNamespace(from_user=SimpleNamespace(id=u, full_name=f"p{u}", username=None), answer=answer)
+                await handlers.cmd_start(m, bot, SimpleNamespace(args=f"join{chat}"))
+            asks = [x for x in getattr(bot, "eph", []) if x[2] == texts.GENDER_ASK]
+            assert [(x[0], x[1]) for x in asks] == [(chat, a)]  # qayta bosganda ham, para b ga ham yo'q
+            cq = SimpleNamespace(from_user=SimpleNamespace(id=a), data=f"gd:{chat}:f",
+                                 message=SimpleNamespace(ephemeral_message_id=5), answer=lambda *x, **k: asyncio.sleep(0))
+            await handlers.cb_gender(cq, bot)
+            assert r.genders == {a: "f"} and (chat, a, 5) in bot.eph_deleted
+        finally:
+            r.close()
+            await db.break_couple(b)
+
+    asyncio.run(go())
+
+
+def test_random_pairs_get_couple_offer():
+    """Paralar o'yinidan keyin tasodifiy juftga taklif: ikkalasi ✅ - para + guruhga xabar; ❌ - bekor; haqiqiy juftga yo'q."""
+    from mafia_zone import handlers
+    from mafia_zone.engine.game import Game
+
+    async def go():
+        await db.init()
+        bot, chat = FakeBot(), -4649
+        a, b, c, d, e, f = range(9_200_001, 9_200_007)
+        for u in (a, b, c, d, e, f):
+            await db.upsert_user(u, f"p{u}", None)
+            await db.break_couple(u)
+        assert await db.make_couple(e, f)  # haqiqiy para - taklif yo'q
+        r = runner.Runner(bot, chat, {})
+        g = Game.create(chat, [(u, f"p{u}") for u in (a, b, c, d, e, f)], 3)
+        g.pairs = {a: b, b: a, c: d, d: c, e: f, f: e}
+        await r.offer_pairs(g)
+        r.close()
+        got = {u for u, t in bot.sent if "haqiqiy para" in t}
+        assert got == {a, b, c, d} and set(runner.OFFERS) == {(a, b), (c, d)}
+
+        def cq(uid, data):
+            return SimpleNamespace(from_user=SimpleNamespace(id=uid), data=data, message=SimpleNamespace(message_id=7),
+                                   answer=lambda *x, **k: asyncio.sleep(0))
+        await handlers.cb_pair_offer(cq(c, f"po:{a}:{b}:1"), bot)  # begona - hech narsa
+        assert not runner.OFFERS[(a, b)]["yes"]
+        await handlers.cb_pair_offer(cq(a, f"po:{a}:{b}:1"), bot)
+        assert bot.sent[-1] == (a, texts.PAIR_OFFER_WAIT) and await db.partner(a) is None
+        await handlers.cb_pair_offer(cq(b, f"po:{a}:{b}:1"), bot)
+        assert await db.partner(a) == b and (a, b) not in runner.OFFERS
+        made = texts.couple_made(a, f"p{a}", b, f"p{b}")
+        assert {(u, t) for u, t in bot.sent[-3:]} == {(b, made), (a, made), (chat, made)}
+        await handlers.cb_pair_offer(cq(c, f"po:{c}:{d}:0"), bot)
+        await handlers.cb_pair_offer(cq(d, f"po:{c}:{d}:1"), bot)
+        assert bot.sent[-1] == (d, texts.PAIR_OFFER_GONE) and await db.partner(c) is None
+        for u in (a, e):
+            await db.break_couple(u)
 
     asyncio.run(go())
 
@@ -1530,6 +1613,8 @@ def test_groupgame_lobby_switch_and_unequal_cancel():
         assert len(r.members) == 6 and r.sides[9101] == "qora"
         lobby = r._lobby_text()
         assert lobby.startswith("⚪⚫ 𝐎𝐪-𝐐𝐨𝐫𝐚") and "(⚪ 2 : ⚫ 4)" in lobby and "\n⚪ " in lobby and "\n⚫ " in lobby
+        rows = [ln for ln in lobby.split("\n") if ln[:1] in ("⚪", "⚫") and not ln.startswith("⚪⚫")]
+        assert len(rows) == 6 and all(ln.count("tg://user") == 1 for ln in rows)  # har o'yinchi alohida qatorda
         await r._start_game()
         assert r.game is None and bot.sent[-1] == (-9101, texts.teams_unequal(2, 4)) and -9101 not in runner.RUNNERS
         r = AutoRunner(bot, -9102, settings, teams=True)

@@ -134,12 +134,13 @@ def team_joined(side: str) -> str:
 
 
 def teams_lobby(members: list[tuple[int, str]], sides: dict[int, str], left: int) -> str:
-    """⚪⚫ Ro'yxat (oddiy o'yindagidek toza): har jamoa bir qatorda."""
+    """⚪⚫ Ro'yxat (oddiy o'yindagidek toza): har o'yinchi alohida qatorda, avval Oq, keyin Qora (egasining talabi
+    2026-12-15; oldin jamoa bir qatorda vergul bilan edi)."""
     rows, n = [], {}
     for s in ("oq", "qora"):
         ps = [mention(u, x) for u, x in members if sides.get(u) == s]
         n[s] = len(ps)
-        rows.append(f"{SIDE[s]} " + (", ".join(ps) or "—"))
+        rows += [f"{SIDE[s]} {p}" for p in ps] or [f"{SIDE[s]} —"]
     return (f"⚪⚫ 𝐎𝐪-𝐐𝐨𝐫𝐚 𝐨'𝐲𝐢𝐧𝐢 — 𝐫𝐨'𝐲𝐱𝐚𝐭𝐝𝐚𝐧 𝐨'𝐭𝐢𝐬𝐡 𝐛𝐨𝐬𝐡𝐥𝐚𝐧𝐝𝐢!\n\n" + "\n".join(rows)
             + f"\n\n𝐉𝐚𝐦𝐢: <b>{len(members)}</b> 𝐭𝐚 (⚪ {n['oq']} : ⚫ {n['qora']})"
             f" | 𝐊𝐮𝐭𝐢𝐬𝐡 𝐯𝐚𝐪𝐭𝐢: <b>{left_str(left)}</b>")
@@ -781,6 +782,19 @@ COUPLE_SELF = "❌ O'zingizga para bo'lolmaysiz 🙂"
 COUPLE_YOU_TAKEN = "❌ Sizda allaqachon para bor. Avval /uncouple qiling."
 COUPLE_THEY_TAKEN = "❌ Bu foydalanuvchining allaqachon parasi bor."
 COUPLE_NOT_YOU = "❌ Bu so'rov siz uchun emas"
+def pair_offer(uid: int, name: str) -> str:
+    """Paralar o'yinidan keyin: bot tasodifan juft qilgan ikkalasiga (ikkalasi rozi bo'lsa - haqiqiy para)."""
+    head = bold("O'yin tugadi!")
+    return f"💞 {head} Bu o'yinda {mention(uid, name)} bilan juft bo'ldingiz.\nU bilan haqiqiy para bo'lasizmi?"
+
+
+PAIR_YES_BTN, PAIR_NO_BTN = "✅ Ha", "❌ Yo'q"
+PAIR_OFFER_WAIT = "✅ Javobingiz qabul qilindi. Juftingiz ham rozi bo'lsa - para bo'lasiz."
+PAIR_OFFER_NO = "❌ Taklif rad etildi."
+PAIR_OFFER_GONE = "⌛ Bu taklif endi amal qilmaydi."
+GENDER_ASK = "💞 Jinsingizni tanlang - bot juftingizni shunga qarab tanlaydi:"
+GENDER_BTN = {"m": "👦 O'g'il bola", "f": "👧 Qiz bola"}
+GENDER_SAVED = "✅ Saqlandi"
 COUPLE_FAILED = "❌ Bo'lmadi: kimdir allaqachon para bo'lib ulgurdi."
 COUPLE_NONE = "💔 Sizda para yo'q. /couple bilan taklif qiling."
 
@@ -893,6 +907,7 @@ PAY_FAILED = "⚠️ To'lovda texnik xato bo'ldi. /paysupport orqali adminga yoz
 
 PRO_BTN = "Pro akkaunt"  # tugmada Pro belgisi ikonka bo'lib turadi
 PRO_NO_DIAMONDS = "😔 Olmos yetarli emas. Olmos Konchi qazishidan chiqadi — yoki ⭐ Stars bilan oling."
+GHOST_MEDIA_PRO = "🔒 Narigi dunyoga stiker, GIF va ovozli xabar yuborish faqat Pro uchun. Batafsil: /pro"
 NICK_ONLY_PRO = "🏷 Laqab faqat 3-daraja Pro foydalanuvchilar uchun. Batafsil: /pro"
 NICK_LOCKED = "🔒 Sizning ismingiz qulflangan — uni o'zgartirib bo'lmaydi 😏"
 NICK_CLEARED = "✅ Laqab o'chirildi."

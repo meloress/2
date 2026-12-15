@@ -868,6 +868,18 @@ def test_partner_dies_too_and_serializes():
     assert g2.pairs == g.pairs and g2.couple_mode
 
 
+def test_random_pairs_boy_with_girl_when_possible():
+    import random
+    from mafia_zone.engine.game import random_pairs
+    for seed in range(200):
+        g = {1: "m", 2: "m", 3: "f", 4: "f", 5: "f", 6: None}
+        p = random_pairs([1, 2, 3, 4, 5, 6, 7], g, random.Random(seed))
+        assert all(p[p[u]] == u and p[u] != u for u in p)
+        assert {g.get(p[1]), g.get(p[2])} == {"f"}  # ikkala o'g'il bola qiz bola bilan
+        assert len(p) == 6  # 7 kishi: bittasi juftsiz
+    assert random_pairs([1, 2], {1: "m", 2: "m"}, random.Random(1)) == {1: 2, 2: 1}  # qiz yo'q - o'zaro
+
+
 def test_couple_mode_no_teams_anyone_can_be_killed():
     g = couple_game("don", "tinch", "mafiya", "tinch", "tinch", "tinch")
     assert 3 in g.targets(1, "mafia_kill") and 2 not in g.targets(1, "mafia_kill")  # sherik mumkin, jufti - yo'q

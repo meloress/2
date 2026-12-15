@@ -17,7 +17,7 @@ from aiogram.types import (EphemeralMessageParameters, FSInputFile, InlineKeyboa
                            ReplyParameters)
 
 from . import config, db, emoji, pro, texts
-from .engine.game import AFK_LIMIT, CONFIRM, DAY, FINISHED, NIGHT, SKIP, VOTING, Game, couple_pairs
+from .engine.game import AFK_LIMIT, CONFIRM, DAY, FINISHED, NIGHT, SKIP, VOTING, Game, couple_pairs, random_pairs
 from .engine.roles import ACTION_LABELS, MAFIA, NO_TARGET, ROLES
 from .engine.setup import MAX_PLAYERS, MIN_PLAYERS
 
@@ -117,6 +117,8 @@ def spawn(coro) -> asyncio.Task:
     return t
 
 
+# 💞 paralar o'yinidan keyingi taklif: (a, b) a < b -> {chat, yes}. ponytail: xotirada, restartda yo'qoladi
+OFFERS: dict[tuple[int, int], dict] = {}
 FAKE_BASE = 9_000_000_000_000  # /testgame bot-o'yinchilari: ularga xabar yuborilmaydi
 LAST_WORDS_SECS = texts.LAST_WORDS_SECS
 
@@ -344,6 +346,7 @@ class Runner:
         self.picked: dict[int, int] = {}  # uid -> tanlov qilingan shaxsiy so'rov ("tanladingiz"; faza oxirida o'chmaydi)
         self.eph: dict[int, int] = {}  # uid -> guruhdagi ephemeral so'rov (tungi harakat/ovoz), faza oxirida o'chadi
         self.feed_lock = asyncio.Lock()  # jonli lenta qatorlari tartib bilan, birma-bir (_flush_live)
+        self.genders: dict[int, str] = {}  # 💞 parasizlar: uid -> "m"/"f" (ro'yxat paytida, faqat xotirada)
         self.partners: dict[int, int] = {}  # qo'shilganda: uid -> /couple jufti (ro'yxatda juftlab ko'rsatish)
         self.members: list[tuple[int, str]] = []
         self.opener: int | None = None  # /game bosgan: adminlardan tashqari u ham /begin qila oladi
@@ -479,10 +482,8 @@ class Runner:
         if self.couple:  # /couple juftlari birga; qolganlar (parasi yo'q / jufti kelmagan) - shu o'yin uchun tasodifiy
             partners = {u: p for u, _ in self.members if (p := await db.partner(u))}
             pairs = couple_pairs([u for u, _ in self.members], partners)
-            rest = [u for u, _ in self.members if u not in pairs]
-            random.SystemRandom().shuffle(rest)
-            for a, b in zip(rest[::2], rest[1::2]):  # toq bo'lsa - oxirgisiga juft yo'q, chiqariladi
-                pairs[a], pairs[b] = b, a
+            rest = [u for u, _ in self.members if u not in pairs]  # o'g'il-qiz iloji boricha; toq - bittasi chiqariladi
+            pairs |= random_pairs(rest, self.genders, random.SystemRandom())
             dropped = [(u, n) for u, n in self.members if u not in pairs]
             self.members = [(u, n) for u, n in self.members if u in pairs]
             for u, _ in dropped:
@@ -871,8 +872,25 @@ class Runner:
             items.append((p.uid, texts.result_pm(p.won, reward, u, inv), profile_kb(inv, p.uid) if u else None,
                           EFFECT_WIN if p.won else None))
         await send_many(self.bot, items)
+        if g.couple_mode:  # bot tasodifan juft qilganlarga: haqiqiy para bo'lasizmi? (egasining talabi 2026-12-15)
+            await self.offer_pairs(g)  # o'yin allaqachon yopilgan - kutish hech narsani ushlamaydi
         if self.s.get("rank_tag", True):
             spawn(set_rank_tags(self.bot, self.chat_id, [p.uid for p in g.players if p.uid < FAKE_BASE]))
+
+    async def offer_pairs(self, g: Game) -> None:
+        """Haqiqiy para bo'lmagan juftlarga (ikkalasi ham hozir parasiz) - har biriga "para bo'lasizmi?" Ha/Yo'q."""
+        for p in g.players:
+            q = g.partner(p.uid)
+            if not q or p.uid > q.uid or q.uid >= FAKE_BASE:
+                continue
+            if await db.partner(p.uid) or await db.partner(q.uid):  # /couple jufti yoki boshqasi bilan band
+                continue
+            key = (p.uid, q.uid)
+            OFFERS[key] = {"chat": self.chat_id, "yes": set()}
+            kb = Kb(inline_keyboard=[[Btn(text=texts.PAIR_YES_BTN, callback_data=f"po:{key[0]}:{key[1]}:1"),
+                                      Btn(text=texts.PAIR_NO_BTN, callback_data=f"po:{key[0]}:{key[1]}:0")]])
+            await send_many(self.bot, [(p.uid, texts.pair_offer(q.uid, q.name), kb),
+                                       (q.uid, texts.pair_offer(p.uid, p.name), kb)])
 
     async def abort(self, text: str = texts.STOPPED) -> None:
         if self.game_id:
@@ -984,6 +1002,9 @@ class Runner:
         p = g.get(uid) if g else None
         if not p or p.alive or uid in self.last_words:
             return False
+        if not pro.is_pro(uid):  # faqat Pro (egasining talabi 2026-12-15); matn hammaga
+            await send(self.bot, uid, texts.GHOST_MEDIA_PRO, Kb(inline_keyboard=[[pro_btn()]]))
+            return True
         for d in g.players:
             if not d.alive and d.uid != uid and d.uid < FAKE_BASE:
                 await send(self.bot, d.uid, texts.ghost(texts.pm(g, p.uid), ""))

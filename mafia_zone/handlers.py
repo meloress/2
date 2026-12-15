@@ -14,7 +14,7 @@ from . import config, db, moderation, pro, texts, vidjet
 from .engine.game import CONFIRM, DAY, FINISHED, NIGHT, VOTING
 from .engine.roles import ROLES
 from .engine.setup import CORE
-from .runner import (JOIN_CODE, NEXT, PLAYING, RUNNERS, Runner, _call, spawn, back_btn, pro_btn, bot_link, edit, eph, grid,
+from .runner import (JOIN_CODE, NEXT, OFFERS, PLAYING, RUNNERS, Runner, _call, spawn, back_btn, pro_btn, bot_link, edit, eph, grid,
                      invite_url, profile_kb, send, send_eph, MENU_FROM, menu_back)
 
 log = logging.getLogger(__name__)
@@ -627,6 +627,49 @@ async def cb_couple(cq: CallbackQuery, bot: Bot):
     await edit(bot, cq.message.chat.id, cq.message.message_id, text)
 
 
+@router.callback_query(F.data.startswith("gd:"))
+async def cb_gender(cq: CallbackQuery, bot: Bot):
+    """💞 Paralar o'yini ro'yxati: guruhdagi (faqat o'ziga ko'rinadigan) jins tanlovi; xabar o'chadi."""
+    _, chat, g = cq.data.split(":")
+    chat, uid = int(chat), cq.from_user.id
+    r = RUNNERS.get(chat)
+    ok = bool(r and r.couple and not r.game and any(u == uid for u, _ in r.members) and g in texts.GENDER_BTN)
+    if ok:
+        r.genders[uid] = g
+    await cq.answer(texts.GENDER_SAVED if ok else None)
+    if eid := getattr(cq.message, "ephemeral_message_id", None):
+        await _call(bot.delete_ephemeral_message, chat_id=chat, receiver_user_id=uid, ephemeral_message_id=eid)
+    elif getattr(cq.message, "message_id", 0):
+        await _call(cq.message.delete)
+
+
+@router.callback_query(F.data.startswith("po:"))
+async def cb_pair_offer(cq: CallbackQuery, bot: Bot):
+    """Paralar o'yinidan keyingi taklif: ikkalasi ✅ bossa - para, guruhga /couple dagidek xabar."""
+    _, a, b, yes = cq.data.split(":")
+    a, b, me = int(a), int(b), cq.from_user.id
+    if me not in (a, b):
+        return await cq.answer()
+    mid = cq.message.message_id
+    o = OFFERS.get((a, b))
+    await cq.answer()
+    if not o:
+        return await edit(bot, me, mid, texts.PAIR_OFFER_GONE)
+    if yes != "1":
+        OFFERS.pop((a, b), None)
+        return await edit(bot, me, mid, texts.PAIR_OFFER_NO)
+    o["yes"].add(me)
+    if o["yes"] != {a, b}:
+        return await edit(bot, me, mid, texts.PAIR_OFFER_WAIT)
+    OFFERS.pop((a, b), None)
+    if not await db.make_couple(a, b):
+        return await edit(bot, me, mid, texts.COUPLE_FAILED)
+    text = texts.couple_made(a, await _name(a), b, await _name(b))
+    await edit(bot, me, mid, text)
+    await send(bot, b if me == a else a, text)
+    await send(bot, o["chat"], text)
+
+
 @router.message(Command("uncouple"))
 async def cmd_uncouple(msg: Message):
     me = await _user(msg)
@@ -734,9 +777,15 @@ async def cmd_start(msg: Message, bot: Bot, command: CommandObject):
             if rest.startswith(code):
                 rest, side = rest[len(code):], s
         r = RUNNERS.get(int(rest)) if rest.lstrip("-").isdigit() else None
-        if r and r.couple and not r.game and (p := await db.partner(msg.from_user.id)):
+        p = await db.partner(msg.from_user.id) if r and r.couple and not r.game else None
+        if p:
             r.partners[msg.from_user.id] = p  # 💞 /couple jufti bilan juft; parasi yo'qqa o'yinda tasodifiy juft
-        return await msg.answer(r.join(msg.from_user.id, msg.from_user.full_name, side) if r else texts.NO_LOBBY)
+        res = r.join(msg.from_user.id, msg.from_user.full_name, side) if r else texts.NO_LOBBY
+        await msg.answer(res)
+        if res == texts.JOINED and r.couple and not p and msg.from_user.id not in r.genders:  # parasizga bir marta
+            await send_eph(bot, r.chat_id, msg.from_user.id, texts.GENDER_ASK, Kb(inline_keyboard=[[
+                Btn(text=t, callback_data=f"gd:{r.chat_id}:{g}") for g, t in texts.GENDER_BTN.items()]]))
+        return
     await msg.answer(texts.welcome(), reply_markup=start_kb(msg.from_user.id))
 
 
