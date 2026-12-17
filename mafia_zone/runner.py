@@ -811,12 +811,15 @@ class Runner:
             hunted = {e.target for e in ev if e.kind == "hunted"}
             collapsed = {e.target for e in ev if e.kind == "collapsed"}
             dead = texts.victims(ev)
+            until = time.time() + LAST_WORDS_SECS
             for uid in dead:
-                self.last_words[uid] = time.time() + LAST_WORDS_SECS
+                self.last_words[uid] = until
             await send_many(self.bot, [(uid, texts.death_pm(uid in hanged, uid in hunted, uid in collapsed), None)
                                        for uid in dead])
+            # o'lim xabarlari ketayotganda so'nggi so'z yozilgan bo'lishi mumkin (last_words dan chiqqan): self.last_words[uid]
+            # KeyError o'yinni to'xtatardi (prod 2026-12-16) - muddat oldindan olinadi
             for uid in dead:
-                spawn(self._last_words_timeout(uid, self.last_words[uid]))
+                spawn(self._last_words_timeout(uid, until))
 
     def vendetta_kb(self) -> Kb:
         """Tunda o'ldirilgan Afsungarga: qotillarning faqat rollari (kimligi emas) + Kechirish."""

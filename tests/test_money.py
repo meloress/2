@@ -288,6 +288,32 @@ def test_begin_allowed_for_admins_and_opener():
     run(t())
 
 
+def test_roles_menu_buttons():
+    """🎭 Rollar: 3 rangli jamoa sarlavhasi, har rol tugma (3 tadan), bosilsa vazifasi va Orqaga (m:rules)."""
+    from mafia_zone.engine.roles import ROLES
+    kb = handlers.role_menu_kb()
+    heads = [row[0] for row in kb.inline_keyboard if row[0].callback_data == "rl:-"]
+    assert [b.style for b in heads] == ["primary", "danger", "success"]
+    codes = [b.callback_data[3:] for row in kb.inline_keyboard for b in row if b.callback_data.startswith("rl:")
+             and b.callback_data != "rl:-"]
+    assert sorted(codes) == sorted(ROLES) and all(len(row) <= 3 for row in kb.inline_keyboard)
+    assert kb.inline_keyboard[-1][0].callback_data == "m:home"
+
+    async def t():
+        edits = []
+
+        async def edit_text(text, reply_markup=None, **kw):
+            edits.append((text, reply_markup))
+
+        async def answer(*a, **kw):
+            pass
+        await handlers.cb_role_info(SimpleNamespace(data="rl:doktor", message=SimpleNamespace(edit_text=edit_text),
+                                                    answer=answer))
+        text, kb2 = edits[-1]
+        assert ROLES["doktor"].about in text and kb2.inline_keyboard[0][0].callback_data == "m:rules"
+    asyncio.run(t())
+
+
 def test_menu_sections_have_back_button():
     async def t():
         edits = []

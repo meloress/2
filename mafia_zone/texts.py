@@ -989,7 +989,7 @@ def pro_tier(uid: int, tier: int, name: str) -> str:
     switch = ("\n\n<i>Boshqa darajaga o'tsangiz, qolgan kunlar qayta hisoblanadi.</i>"
               if pro.until(uid) and not pro.title(uid) else "")
     return (f"{TIER_ICON[tier]} <b>Pro {tier}</b>\n\n👁 Ro'yxatda ko'rinishi:\n{look}\n\n"
-            + "\n".join(f"✅ {r}" for r in rows) + _pro_have(uid) + switch + card_note())
+            + "\n".join(f"✅ {r}" for r in rows) + _pro_have(uid) + switch + card_note(tier))
 
 
 def pro_done(end, tier: int = 3) -> str:
@@ -1040,17 +1040,19 @@ def ref_bonus(name: str) -> str:
 
 
 def shop(dollars: int, uid: int | None = None, diamonds: int | None = None) -> str:
-    """"Nima sotib olamiz?" - har buyum va nima qilishi; narxlar tugmalarda (handlers.shop_kb)."""
+    """Do'kon: balans iqtibosda, buyumlar haqida - yig'ilib turadigan iqtibosda (bosilsa ochiladi; egasining talabi
+    2026-12-17); narxlar tugmalarda (handlers.shop_kb)."""
     on = uid is not None and pro.is_pro(uid)
-    about = lambda s: s[:1].upper() + s[1:]
+    about = lambda s: s[:1].upper() + s[1:] + "."
     codes = [i for i in config.SHOP if i not in config.SHOP_OFF] + list(config.SHOP_GEMS)
-    rows = [f"{ITEMS[i]} - {about(ITEM_ABOUT[i])}" for i in codes]
-    rows.append(f"{ROLE_SHOP_BTN} - keyingi o'yindagi rolingizni tanlang")
+    rows = [f"<b>{ITEMS[i]}</b>\n{about(ITEM_ABOUT[i])}" for i in codes]
+    rows.append(f"<b>{ROLE_SHOP_BTN}</b>\nKeyingi o'yindagi rolingizni tanlang.")
     sale = (f"\n{pro.badge()} <b>Pro chegirmasi: -{pro.DISCOUNT[pro._raw(uid)]}%</b> <i>(dollarli buyumlarga)</i>"
             if on else "")
-    gems = f" · <b>{diamonds} 💎</b>" if diamonds is not None else ""
-    return ("🛒 <b>Nima sotib olamiz?</b>\n\n" + "\n\n".join(rows)
-            + f"\n\n💰 Balans: <b>{dollars} 💵</b>{gems}{sale}")
+    gems = f"\n💎 Olmos: <b>{diamonds}</b>" if diamonds is not None else ""
+    return (f"🛒 <b>DO'KON</b>\n\n<blockquote>💵 Dollar: <b>{dollars}</b>{gems}</blockquote>{sale}\n"
+            "Buyumlar haqida — ochish uchun bosing 👇\n"
+            "<blockquote expandable><b>Nima sotib olamiz?</b>\n\n" + "\n\n".join(rows) + "</blockquote>")
 
 
 ROLE_SHOP_BTN = "🃏 Rolni tanlab olish"
@@ -1086,12 +1088,12 @@ WALLET_SELF = "❌ O'zingizga yuborib bo'lmaydi."
 
 
 CARD_BTN = "💳 Karta orqali sotib olish"
-CARD_NOTE = "💳 <b>Karta orqali</b> to'lamoqchimisiz?"
+CARD_NOTE = "💳 <b>Karta orqali</b>:"
 
 
-def card_note() -> str:
-    """Stars bilan sotiladigan har ekran oxirida (tugmasi: handlers.card_btn)."""
-    return f"\n\n{CARD_NOTE} Admin bilan bog'laning: @{config.CARD_ADMIN}"
+def card_note(tier: int) -> str:
+    """Pro daraja ekrani oxirida: karta narxi (tugmasi: handlers.card_btn -> olmosdagi kabi to'lov kartasi)."""
+    return f"\n\n{CARD_NOTE} {som(pro.card_sum(tier))} so'm · {pro.DAYS} kun"
 
 
 def stars_menu(target: str | None = None) -> str:
@@ -1141,6 +1143,17 @@ def _card_lines(c: dict) -> str:
             + (f"\n     📱 Bankka ulangan raqam: <code>{escape(c['t'])}</code>" if c.get("t") else ""))
 
 
+def order_what(o) -> str:
+    """Buyurtmada nima: olmos yoki Pro (pro_tier)."""
+    t = getattr(o, "pro_tier", None)
+    return f"{TIER_ICON[t]} <b>Pro {t}</b> · {pro.DAYS} kun" if t else f"💎 {o.diamonds} <b>olmos</b>"
+
+
+def _gets(o) -> str:
+    """Admin tasdiqlagach nima bo'ladi."""
+    return "Pro yoqiladi" if getattr(o, "pro_tier", None) else "olmos hisobga tushadi"
+
+
 def card_pay(o, cards: dict, target: str | None = None) -> str:
     """To'lov ekrani (vidjet chiqmasa - shu matn). cards - config.cards(); target - sovg'a oluvchi (mention)."""
     where = f"do'stingizga: {target}" if target else "hisobingizga"
@@ -1151,24 +1164,25 @@ def card_pay(o, cards: dict, target: str | None = None) -> str:
                         (("uz", "🇺🇿 <b>O'zbekistondan</b>"), ("xorij", "🌍 <b>Chet eldan</b> (Rossiya va b.)"))
                         if k in cards)
     return ("💳 <b>To'lovni amalga oshiring</b>\n\n"
-            f"📦 💎 {o.diamonds} <b>olmos</b> → {where}\n\n"
+            f"📦 {order_what(o)} → {where}\n\n"
             + lines +
             f"💰 <b>To'lov summasi</b>: {som(o.amount)} so'm\n"
             f"🆔 <b>ID</b>: <code>{order_no(o.id)}</code>\n\n"
             "⚠️ <b>Muhim</b>: aynan shu summani yuboring (ko'p ham, kam ham emas).\n"
-            "📸 To'lagach, <b>chekni (skrinshot)</b> shu yerga yuboring — admin tekshirib, olmosni hisobga tushiradi.\n\n"
+            f"📸 To'lagach, <b>chekni (skrinshot)</b> shu yerga yuboring — admin tekshirgach, {_gets(o)}.\n\n"
             f"⏱ To'lov <b>{config.CARD_ORDER_MIN}</b> daqiqa amal qiladi.")
 
 
 # To'lov kartasi (vidjet) ostidagi matn: karta raqami va summa kartaning o'zida - bu yerda takrorlanmaydi
 # (egasining istagi, 2026-11-11). Vidjet chiqmasa - to'liq matnli ekran (card_pay) yuboriladi.
 CARD_CAPTION = "📸 To'lagach, <b>chekni (skrinshot)</b> shu chatga yuboring — admin tekshirib, olmosni hisobga tushiradi."
+PRO_CARD_CAPTION = "📸 To'lagach, <b>chekni (skrinshot)</b> shu chatga yuboring — admin tekshirib, Pro'ni yoqadi."
 
 
 def order_wait(o) -> str:
     return (f"⏳ <b>Chek qabul qilindi, to'lovingiz tekshirilmoqda</b> ({order_no(o.id)}).\n"
-            f"💎 {o.diamonds} olmos · {som(o.amount)} so'm\n\n"
-            "Admin tasdiqlagach, olmos hisobga tushadi va sizga xabar keladi.")
+            f"{order_what(o)} · {som(o.amount)} so'm\n\n"
+            f"Admin tasdiqlagach, {_gets(o)} va sizga xabar keladi.")
 
 
 def order_expired() -> str:
@@ -1183,7 +1197,7 @@ def order_admin(o, payer: str, username: str | None, target: str | None, dup: in
     warn = f"⚠️ <b>Diqqat: bu chek avval #{order_no(dup)} da yuborilgan!</b>\n\n" if dup else ""
     return (f"{warn}💳 <b>Karta to'lovi #{order_no(o.id)}</b>\n\n"
             f"👤 {payer}{at} · <code>{o.payer}</code>\n"
-            f"💎 {o.diamonds} olmos" + (f" → 🎁 {target}" if target else "") + "\n"
+            f"{order_what(o)}" + (f" → 🎁 {target}" if target else "") + "\n"
             f"💰 Kutilgan summa: <b>{som(o.amount)} so'm</b>\n"
             "💳 Karta: " + " / ".join(("🌍 " if k == "xorij" else "") + "···· " + c["n"][-4:]
                                     for k, c in config.cards().items()) + "\n\n"
@@ -1304,6 +1318,16 @@ def season_head(key: str, days_left: int) -> str:
 def season_won(key: str, place: int, prize: int) -> str:
     return (f"🎉 <b>{month_name(key)} mavsumi yakunlandi!</b>\n"
             f"Siz oylik reytingda {_place(place - 1)} <b>{place}-o'rinni</b> egalladingiz va <b>{prize} 💎</b> oldingiz!")
+
+
+ROLES_MENU = "🎭 <b>Rollar ro'yxati:</b>"
+ROLE_GROUP = {NEUTRAL: "🪙 Neytrallar guruhi", MAFIA: "🤵 Mafiya guruhi", TOWN: "👨 Tinch aholi guruhi"}
+
+
+def role_info(code: str) -> str:
+    """Botdagi 🎭 Rollar: rol tugmasi bosilganda - jamoasi va vazifasi (rol kartasidagi qoidasi bilan)."""
+    r = ROLES[code]
+    return f"{role(code)}\n{team_label(r.team)}\n\n{r.about}" + (f" {RULE[code]}" if code in RULE else "")
 
 
 def rules() -> str:

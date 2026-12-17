@@ -53,6 +53,7 @@ class User(Base):
     pro_reminded: Mapped[bool] = mapped_column(Boolean, default=False)  # tugash eslatmasi yuborilganmi
     pro_tier: Mapped[int | None] = mapped_column(Integer)  # 1..3; None - eski (darajasiz) PRO
     title: Mapped[str | None] = mapped_column(String(64))  # guruh egasi toifasi: "Shahar Mafia Owner"
+    gender: Mapped[str | None] = mapped_column(String(1))  # 💞 paralar o'yinida bir marta tanlangan: "m" / "f"
 
 
 class Inventory(Base):
@@ -515,7 +516,7 @@ COLUMNS = [("users", "last_seen", "TIMESTAMP WITH TIME ZONE"), ("users", "leave_
            ("giveaways", "currency", "VARCHAR(16) NOT NULL DEFAULT 'dollars'"),
            ("groups", "username", "VARCHAR(64) NOT NULL DEFAULT ''"),
            ("users", "pro_tier", "INTEGER"), ("users", "title", "VARCHAR(64)"),
-           ("card_orders", "msg_id", "BIGINT"), ("groups", "invite", "VARCHAR(128) NOT NULL DEFAULT ''"),
+           ("card_orders", "msg_id", "BIGINT"), ("card_orders", "pro_tier", "INTEGER"), ("users", "gender", "VARCHAR(1)"), ("groups", "invite", "VARCHAR(128) NOT NULL DEFAULT ''"),
            ("groups", "bot_ok", "BOOLEAN NOT NULL DEFAULT TRUE")]
 
 
@@ -562,6 +563,11 @@ async def upsert_user(uid: int, full_name: str, username: str | None) -> User:
 async def get_user(uid: int) -> User | None:
     async with Session() as s:
         return await s.get(User, uid)
+
+
+async def set_gender(uid: int, g: str) -> None:
+    async with Session.begin() as s:
+        await s.execute(update(User).where(User.telegram_id == uid).values(gender=g))
 
 
 async def add_balance(uid: int, dollars: int = 0, diamonds: int = 0) -> None:
@@ -663,14 +669,21 @@ class CardOrder(Base):
     check_uid: Mapped[str | None] = mapped_column(String(64), index=True)  # file_unique_id: bir chek ikki marta
     reason: Mapped[str | None] = mapped_column(String(16))  # rad etish sababi: n / s / c (texts.REJECT_WHY)
     msg_id: Mapped[int | None] = mapped_column(BigInteger)  # to'lov kartasi (vidjet): holati shu xabarda yangilanadi
+    pro_tier: Mapped[int | None] = mapped_column(Integer)  # bor bo'lsa - olmos emas, shu darajadagi Pro (pro.DAYS kun)
 
 
-async def create_card_order(payer: int, target: int, diamonds: int) -> CardOrder | None:
-    amount = config.DIAMOND_SUM.get(diamonds)
+async def create_card_order(payer: int, target: int, diamonds: int, pro_tier: int | None = None) -> CardOrder | None:
+    """pro_tier - Pro buyurtmasi: diamonds = shu darajaning olmos narxi, summa pro.card_sum."""
+    if pro_tier:
+        if pro_tier not in pro.PACKS:
+            return None
+        diamonds, amount = pro.PACKS[pro_tier][0], pro.card_sum(pro_tier)
+    else:
+        amount = config.DIAMOND_SUM.get(diamonds)
     if not amount:
         return None
     async with Session.begin() as s:
-        o = CardOrder(payer=payer, target=target, diamonds=diamonds, amount=amount)
+        o = CardOrder(payer=payer, target=target, diamonds=diamonds, amount=amount, pro_tier=pro_tier)
         s.add(o)
         await s.flush()
         return o
@@ -717,6 +730,12 @@ async def approve_card_order(oid: int, admin: int) -> CardOrder | None:
         if r.rowcount != 1:
             return None
         o = await s.get(CardOrder, oid)
+        if o.pro_tier:  # Pro buyurtmasi: olmos emas, Pro muddati
+            s.add(Payment(user_id=o.payer, method="pro_card", days=pro.DAYS, amount=o.amount, charge_id=f"card:{oid}"))
+            await s.flush()
+            if not await _extend(s, o.target, pro.DAYS, o.pro_tier):
+                raise LookupError(f"qabul qiluvchi yo'q: {o.target}")
+            return o
         s.add(Payment(user_id=o.payer, method="diamonds_card", days=o.diamonds, amount=o.amount, charge_id=f"card:{oid}"))
         r = await s.execute(update(User).where(User.telegram_id == o.target).values(diamonds=User.diamonds + o.diamonds))
         if r.rowcount != 1:  # qabul qiluvchi yo'q: hammasi qaytariladi, buyurtma "paid" bo'lib qoladi

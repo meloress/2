@@ -230,7 +230,7 @@ def test_pro_menu_diamonds_and_nickname():
             assert ("/nickname" in text) == (lv == 3) and ("x1.5" in text) == (lv == 3) and ("x1.25" in text) == (lv == 2)
             assert (pro.PRO_TAG in text) == (lv == 3) and (pro.BADGE_ID in text) == (lv >= 2) and "PRO" not in text
             cbs = [b.callback_data for row in kb.inline_keyboard for b in row]
-            assert [c for c in cbs if c] == [f"pro:d:{lv}", f"pro:s:{lv}", "m:pro"]
+            assert [c for c in cbs if c] == [f"pro:d:{lv}", f"pro:s:{lv}", f"pc:{lv}", "m:pro"]
             assert kb.inline_keyboard[0][0].text == f"💎 7 kun — {pro.PACKS[lv][0]}"
         await handlers.cb_pro(cq("pro:d:3"))  # olmos yo'q
         assert alerts[-1] == texts.PRO_NO_DIAMONDS and not pro.is_pro(u)

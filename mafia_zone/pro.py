@@ -15,6 +15,15 @@ OWNER_ID, OWNER_FALLBACK = "5445221694635551153", "👑"
 OWNER_TAIL_ID, OWNER_TAIL_FALLBACK = "5445219637346216382", "✅"
 DAYS = 7  # har paket shuncha kun
 PACKS = {1: (9, 50), 2: (19, 100), 3: (29, 150)}  # daraja -> (olmos, stars), DAYS kunga
+
+
+def card_sum(tier: int) -> int:
+    """Karta orqali Pro narxi (so'm): olmos narxi bo'yicha - shu darajaning olmosi, olmos paketining 1 dona narxida
+    (eng katta paket <= shu olmos; config.DIAMOND_SUM paneldan o'zgarsa - shunga ergashadi), 100 ga yaxlitlab yuqoriga."""
+    n = PACKS[tier][0]
+    packs = config.DIAMOND_SUM
+    k = max((p for p in packs if p <= n), default=min(packs))
+    return -(-n * packs[k] // k // 100) * 100
 DISCOUNT = {1: 5, 2: 10, 3: 15, None: 25}  # do'kon chegirmasi %; None - eski (darajasiz) PRO, muddati tugaguncha
 WIN = {1: 100, 2: 125, 3: 150, None: 150}  # g'alaba puli %
 FOREVER = datetime(2100, 1, 1, tzinfo=timezone.utc)  # guruh egasi toifasi - cheksiz Pro 3

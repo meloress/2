@@ -2,7 +2,7 @@
 import asyncio
 from types import SimpleNamespace
 
-from mafia_zone import config, db, handlers, pro, runner, texts
+from mafia_zone import config, db, handlers, pro, runner, texts, vidjet
 from tests.test_money import BASE, bal, mkuser, set_games
 
 U = BASE + 5000
@@ -237,14 +237,71 @@ def test_start_menu_shows_only_featured_groups():
     run(t())
 
 
-def test_pro_screen_offers_card_payment_via_admin():
-    """Pro daraja ekranida pastda: karta orqali - admin bilan bog'lanish tugmasi. Olmosda karta o'z oqimi bilan."""
-    url = f"https://t.me/{config.CARD_ADMIN}"
-    for lv in (1, 2, 3):
-        rows = handlers.tier_kb(lv).inline_keyboard
-        assert rows[-2][0].url == url and rows[-2][0].text == texts.CARD_BTN  # orqaga tugmasidan oldin
-        assert texts.CARD_NOTE in texts.pro_tier(1, lv, "Ali") and "@" + config.CARD_ADMIN in texts.pro_tier(1, lv, "Ali")
+def test_pro_screen_offers_card_payment():
+    """Pro daraja ekranida pastda: karta orqali - olmosdagi kabi to'lov kartasi (pc:<daraja>), narxi olmos narxidan."""
+    old = config.DIAMOND_SUM
+    config.DIAMOND_SUM = {1: 1150, 7: 7850, 15: 16500, 30: 32000}
+    try:
+        assert [pro.card_sum(t) for t in (1, 2, 3)] == [10100, 20900, 31900]  # 9x(7850/7), 19x1100, 29x1100
+        for lv in (1, 2, 3):
+            rows = handlers.tier_kb(lv).inline_keyboard
+            assert rows[-2][0].callback_data == f"pc:{lv}" and rows[-2][0].text == texts.CARD_BTN
+            assert texts.som(pro.card_sum(lv)) + " so'm" in texts.pro_tier(1, lv, "Ali")
+    finally:
+        config.DIAMOND_SUM = old
     assert cbs(handlers.stars_kb(5))[-1] == "gp:5"  # Stars -> orqaga karta paketlariga
+
+
+def test_pro_by_card_order_approved_gives_pro():
+    """Pro karta orqali: buyurtma (summa pro.card_sum) -> chek -> admin tasdig'i Pro beradi (olmos emas), bir marta."""
+    async def t():
+        payer = U + 70
+        await mkuser(payer, 0)
+        admin = next(iter(config.ADMIN_IDS), 1)
+        sent = []
+        old_send, old_card, old_admins = handlers.send, config.CARD_NUMBER, config.ADMIN_IDS
+
+        async def fake_send(bot, chat_id, text, kb=None, **kw):
+            sent.append((chat_id, text))
+
+        async def send_photo(*a, **kw):
+            return SimpleNamespace(message_id=1)
+
+        def c(uid, data, log):
+            q = cq(uid, data, log)
+            q.bot = None
+
+            async def edit_caption(caption=None, **kw):
+                log.append(("caption", caption))
+            q.message.html_text, q.message.edit_caption = "💳 chek", edit_caption
+            return q
+        handlers.send, config.ADMIN_IDS, config.CARD_NUMBER = fake_send, {admin}, "5614684605535200"
+        try:
+            log = []
+            await handlers.cb_pro_card(c(payer, "pc:2", log))
+            text, kb = log[-2][1], log[-2][2]
+            assert "Pro 2" in text and texts.som(pro.card_sum(2)) + " so'm" in text and "5614 6846 0553 5200" in text
+            assert "olmos" not in text.lower().replace("olmosdagi", "")
+            oid = int(next(x for x in cbs(kb) if x and x.startswith("ox:"))[3:])
+            assert cbs(kb)[-1] == "pt:2"  # orqaga - Pro daraja ekraniga
+            o = await db.get_card_order(oid)
+            assert o.pro_tier == 2 and o.amount == pro.card_sum(2) and o.target == payer
+            assert vidjet.holat(o)["p"].endswith("Pro 2 · 7 kun")
+            ph = SimpleNamespace(from_user=SimpleNamespace(id=payer, full_name="p", username=None),
+                                 photo=[SimpleNamespace(file_id="PCHEK", file_unique_id="PC1")], document=None,
+                                 text=None, answer=lambda *a, **k: asyncio.sleep(0),
+                                 bot=SimpleNamespace(send_photo=send_photo, send_document=send_photo))
+            await handlers.on_check(ph)
+            assert (await db.get_card_order(oid)).status == "paid"
+            g0 = await gems(payer)
+            await handlers.cb_order_admin(c(admin, f"oa:{oid}:1", log))
+            await handlers.cb_order_admin(c(admin, f"oa:{oid}:1", log))  # ikkinchi bosish - hech narsa
+            assert pro.tier(payer) == 2 and pro.until(payer) and await gems(payer) == g0
+            assert log[-1] == ("alert", texts.ORDER_DONE_ALREADY)
+            assert sent[-1][0] == payer and "Pro 2 faollashdi" in sent[-1][1]
+        finally:
+            handlers.send, config.CARD_NUMBER, config.ADMIN_IDS = old_send, old_card, old_admins
+    run(t())
 
 
 def test_card_order_check_photo_to_admin_approves_once():

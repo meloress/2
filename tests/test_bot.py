@@ -458,6 +458,37 @@ def test_hanged_afsungar_gets_night_buttons():
     asyncio.run(go())
 
 
+def test_last_words_written_while_death_pms_go_out():
+    """Prod 2026-12-16: o'lgan o'yinchi o'lim xabarlari yuborilayotganda so'nggi so'zini yozib ulgurdi ->
+    last_words[uid] KeyError -> "Texnik xato tufayli o'yin to'xtatildi". Endi o'yin davom etadi."""
+    from mafia_zone.engine.game import Game, Player
+
+    class FastBot(FakeBot):
+        async def send_message(self, chat_id, text, **kw):
+            m = await super().send_message(chat_id, text, **kw)
+            if chat_id == 3 and "So'nggi so'z" in text:  # o'lim xabari ketishi bilan darhol yozadi
+                await r.on_private_text(3, "xayr hammaga")
+            return m
+
+    async def go():
+        nonlocal r
+        await db.init()
+        bot = FastBot()
+        r = runner.Runner(bot, -4448, {"night": 10})
+        r.game, r.game_id = Game(-4448, 1, [Player(1, "Ali", "don"), Player(2, "b", "mafiya"),
+                                            *[Player(i, f"t{i}", "tinch") for i in range(3, 8)]]), 59
+        try:
+            ev = r.game.resolve_night() if r.game.submit(1, "mafia_kill", 3) else None
+            await r._announce(NIGHT, ev)  # oldin shu yerda KeyError
+            assert 3 not in r.last_words and any(c == -4448 and "xayr hammaga" in t for c, t in bot.sent)
+            await asyncio.sleep(0)
+        finally:
+            r.close()
+
+    r = None
+    asyncio.run(go())
+
+
 def test_night_killed_afsungar_picks_killer_by_role():
     """Tunda o'ldirilgan Afsungar: botda qotillarning faqat rollari, bittasini olib ketadi yoki kechiradi."""
     from mafia_zone.engine.game import Game, Player
@@ -1269,6 +1300,7 @@ def test_couple_join_asks_gender_once():
             runner.PLAYING.pop(u, None)
             await db.upsert_user(u, f"p{u}", None)
             await db.break_couple(u)
+            await db.set_gender(u, None)
         assert await db.make_couple(b, c)
         r = runner.Runner(bot, chat, {"lobby": 60}, couple=True)
         said = []
@@ -1285,6 +1317,12 @@ def test_couple_join_asks_gender_once():
                                  message=SimpleNamespace(ephemeral_message_id=5), answer=lambda *x, **k: asyncio.sleep(0))
             await handlers.cb_gender(cq, bot)
             assert r.genders == {a: "f"} and (chat, a, 5) in bot.eph_deleted
+            assert (await db.get_user(a)).gender == "f"
+            r.close()  # keyingi para o'yini: tanlov eslab qolingan, qayta so'ralmaydi
+            r = runner.Runner(bot, chat, {"lobby": 60}, couple=True)
+            m = SimpleNamespace(from_user=SimpleNamespace(id=a, full_name=f"p{a}", username=None), answer=answer)
+            await handlers.cmd_start(m, bot, SimpleNamespace(args=f"join{chat}"))
+            assert r.genders == {a: "f"} and len([x for x in bot.eph if x[2] == texts.GENDER_ASK]) == 1
         finally:
             r.close()
             await db.break_couple(b)

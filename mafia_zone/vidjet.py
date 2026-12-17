@@ -60,7 +60,7 @@ body{margin:0;padding:10px;font-family:system-ui,sans-serif}
 @media (prefers-reduced-motion:reduce){*{animation:none!important}}
 """
 
-# Holat (`holat()`): id "TOP-n", d olmos, g sovg'a nomi, s/sf summa, h holat,
+# Holat (`holat()`): id "TOP-n", d olmos, p Pro buyurtmasi ("⭐ Pro 1 · 7 kun"; bor bo'lsa olmos o'rniga), g sovg'a nomi, s/sf summa, h holat,
 # x tugash vaqti (unix), z rad sababi, u/v — O'zbekiston / chet el kartasi:
 # {n raqam, nf guruhlangan, o egasi, b yuqori yozuv (bank · turi), t/tf telefon}.
 _JS = """
@@ -75,9 +75,10 @@ function cp(x,b){try{W.copyText(String(x));b.textContent="✓ Nusxa";if(W.Haptic
 function bt(x,c){var b=el("button","cp"+(c?" "+c:""),"📋 Nusxa");b.onclick=function(){cp(x,b)};return b}
 function ql(){var k=D.h,s=Math.round(D.x-Date.now()/1e3);if(k=="k"&&s<=0)k="e";
 if(k=="k")return"⏱ "+Math.floor(s/60)+":"+z(s%60)+" ichida to'lang va chekni shu chatga yuboring";
-return{t:"⏳ Chek tekshirilmoqda — admin tasdiqlagach olmos tushadi",a:"💎 "+D.d+" olmos hisobga tushdi!",r:"❌ Tasdiqlanmadi: "+(D.z||"")+". Xato bo'lsa — adminga yozing",b:"✖️ Buyurtma bekor qilindi",e:"⌛️ Vaqt tugadi. To'lagan bo'lsangiz — chek bilan adminga yozing"}[k]||""}
+return{t:"⏳ Chek tekshirilmoqda — admin tasdiqlagach "+(D.p?"Pro yoqiladi":"olmos tushadi"),a:D.p?D.p+" faollashdi!":"💎 "+D.d+" olmos hisobga tushdi!",r:"❌ Tasdiqlanmadi: "+(D.z||"")+". Xato bo'lsa — adminga yozing",b:"✖️ Buyurtma bekor qilindi",e:"⌛️ Vaqt tugadi. To'lagan bo'lsangiz — chek bilan adminga yozing"}[k]||""}
 function r(){a.innerHTML="";var h=D.h,f=h=="k"&&D.x>Date.now()/1e3,K=D[Y],c=el("div","bc"),t=el("div","bt");
-document.getElementById("st").textContent="💎 "+D.d+" olmos"+(D.g?" → 🎁 "+D.g:"")+" · buyurtma №"+D.id.split("-")[1];
+if(D.p)document.getElementById("wm").textContent="PRO TO'LOVI";
+document.getElementById("st").textContent=(D.p||"💎 "+D.d+" olmos")+(D.g?" → 🎁 "+D.g:"")+" · buyurtma №"+D.id.split("-")[1];
 if(f&&D.u&&D.v){var g=el("div","sg");[["u","🇺🇿 O'zbekistondan"],["v","🌍 Chet eldan"]].forEach(function(q){var b=el("button",Y==q[0]?"on":0,q[1]);b.onclick=function(){if(Y!=q[0]){Y=q[0];hp();r()}};g.appendChild(b)});a.appendChild(g)}
 t.appendChild(el("span",0,K.b||"BANK KARTASI"));t.appendChild(el("span",0,"ADMIRAL"));c.appendChild(t);c.appendChild(el("div","bn",K.nf));
 var o=el("div","bo");o.appendChild(el("span",0,K.o||""));if(f)o.appendChild(bt(K.n));c.appendChild(o);
@@ -85,7 +86,7 @@ if(K.t){o=el("div","bo");o.appendChild(el("span",0,"📱 "+K.tf));if(f)o.appendC
 if(f&&Y=="v")a.appendChild(el("div","yo","Bank ilovasida: «O'zbekistonga o'tkazma» → karta raqami."+(K.t?" Telefon so'ralsa — yuqoridagini yozing.":"")));
 var m=el("div","sm"),d=el("div");d.appendChild(el("small",0,f?"Aynan shu summani o'tkazing":"Summa"));d.appendChild(el("b",0,D.sf+" so'm"));m.appendChild(d);if(f)m.appendChild(bt(D.s,"l"));a.appendChild(m);
 var i={k:0,r:1,t:2,a:4}[h],s=el("div","sp");if(i==null)i=-1;
-["To'lang","Chek","Tekshiruv","💎 Olmos"].forEach(function(x,j){var q=el("div",j<i?"ok":j==i?(h=="r"?"er":"on"):"");q.appendChild(el("u"));q.appendChild(document.createTextNode(x));s.appendChild(q)});
+["To'lang","Chek","Tekshiruv",D.p?"👑 Pro":"💎 Olmos"].forEach(function(x,j){var q=el("div",j<i?"ok":j==i?(h=="r"?"er":"on"):"");q.appendChild(el("u"));q.appendChild(document.createTextNode(x));s.appendChild(q)});
 a.appendChild(s);Z=el("div","zt",ql());a.appendChild(Z)}
 function R(){var x=p(W&&W.chatData);if(x&&x.id){D=x;if(!Y||!D[Y])Y=D.u?"u":"v";r()}}
 R();if(W&&W.onEvent)W.onEvent("chatDataChanged",R);
@@ -93,7 +94,7 @@ setInterval(function(){if(D){if(D.h=="k"&&D.x<=Date.now()/1e3&&!D.E){D.E=1;r()}e
 """
 
 HTML = ("<style>" + _CSS + "</style>"
-        '<div class="hd"><div class="vk">ADMIRAL MAFIA</div><div class="wm">OLMOS TO\'LOVI</div>'
+        '<div class="hd"><div class="vk">ADMIRAL MAFIA</div><div class="wm" id="wm">OLMOS TO\'LOVI</div>'
         '<div class="st" id="st"></div></div><div id="a"></div><script>' + _JS + "</script>")
 
 STATES = {"new": "k", "paid": "t", "approved": "a", "rejected": "r", "cancelled": "b", "expired": "e"}
@@ -120,13 +121,16 @@ def _card(c: dict) -> dict:
 
 def holat(o, target: str | None = None, reason: str = "") -> dict:
     """Kartaning `chat_data` si. o - CardOrder; target - sovg'a oluvchi (oddiy matn)."""
-    from .texts import order_no, som
+    from . import pro
+    from .texts import TIER_ICON, order_no, som
     cards = config.cards()
     d = {"id": order_no(o.id), "d": o.diamonds, "s": o.amount, "sf": som(o.amount),
          "h": STATES.get(o.status, "k"), "x": int(_ts(o.created_at)) + config.CARD_ORDER_MIN * 60}
     for slot, key in (("uz", "u"), ("xorij", "v")):
         if slot in cards:
             d[key] = _card(cards[slot])
+    if getattr(o, "pro_tier", None):
+        d["p"] = f"{TIER_ICON[o.pro_tier]} Pro {o.pro_tier} · {pro.DAYS} kun"
     if target:
         d["g"] = target
     if reason:

@@ -12,7 +12,7 @@ from aiogram.types import CallbackQuery, ChatMemberUpdated, CopyTextButton, Erro
 
 from . import config, db, moderation, pro, texts, vidjet
 from .engine.game import CONFIRM, DAY, FINISHED, NIGHT, VOTING
-from .engine.roles import ROLES
+from .engine.roles import MAFIA, NEUTRAL, ROLES, TOWN
 from .engine.setup import CORE
 from .runner import (JOIN_CODE, NEXT, OFFERS, PLAYING, RUNNERS, Runner, _call, spawn, back_btn, pro_btn, bot_link, edit, eph, grid,
                      invite_url, profile_kb, send, send_eph, MENU_FROM, menu_back)
@@ -258,9 +258,32 @@ async def cmd_top_group(msg: Message):
     await answer_me(msg, texts.top(await db.top(msg.chat.id), "Guruh reytingi"))
 
 
+# 🎭 Rollar (botda): jamoa sarlavhasi rangli tugma, ostida rollar 3 tadan; rol bosilsa - vazifasi + Orqaga
+# (egasining talabi 2026-12-17). Guruhdagi /rules - avvalgidek matn (faqat chaqirganga)
+ROLE_GROUPS = ((NEUTRAL, "primary"), (MAFIA, "danger"), (TOWN, "success"))
+
+
+def role_menu_kb() -> Kb:
+    rows = []
+    for team, style in ROLE_GROUPS:
+        rows.append([Btn(text=texts.ROLE_GROUP[team], callback_data="rl:-", style=style)])
+        rows += grid([Btn(text=r.name, callback_data=f"rl:{c}") for c, r in ROLES.items() if r.team == team], 3)
+    return Kb(inline_keyboard=rows + [[back_btn()]])
+
+
 @router.message(Command("rules"))
 async def cmd_rules(msg: Message):
+    if msg.chat.type == "private":
+        return await msg.answer(texts.ROLES_MENU, reply_markup=role_menu_kb())
     await answer_me(msg, texts.rules())
+
+
+@router.callback_query(F.data.startswith("rl:"))
+async def cb_role_info(cq: CallbackQuery):
+    code = cq.data[3:]
+    await cq.answer()
+    if code in ROLES:
+        await show(cq, texts.role_info(code), Kb(inline_keyboard=[[Btn(text=texts.BACK_BTN, callback_data="m:rules")]]))
 
 
 # ---------- sozlamalar ----------
@@ -636,6 +659,7 @@ async def cb_gender(cq: CallbackQuery, bot: Bot):
     ok = bool(r and r.couple and not r.game and any(u == uid for u, _ in r.members) and g in texts.GENDER_BTN)
     if ok:
         r.genders[uid] = g
+        await db.set_gender(uid, g)  # keyingi o'yinlarda qayta so'ralmaydi
     await cq.answer(texts.GENDER_SAVED if ok else None)
     if eid := getattr(cq.message, "ephemeral_message_id", None):
         await _call(bot.delete_ephemeral_message, chat_id=chat, receiver_user_id=uid, ephemeral_message_id=eid)
@@ -782,7 +806,9 @@ async def cmd_start(msg: Message, bot: Bot, command: CommandObject):
             r.partners[msg.from_user.id] = p  # 💞 /couple jufti bilan juft; parasi yo'qqa o'yinda tasodifiy juft
         res = r.join(msg.from_user.id, msg.from_user.full_name, side) if r else texts.NO_LOBBY
         await msg.answer(res)
-        if res == texts.JOINED and r.couple and not p and msg.from_user.id not in r.genders:  # parasizga bir marta
+        if res == texts.JOINED and r.couple and not p and u and u.gender:  # avval tanlagan - eslab qolingan
+            r.genders[msg.from_user.id] = u.gender
+        elif res == texts.JOINED and r.couple and not p and msg.from_user.id not in r.genders:  # parasizga bir marta
             await send_eph(bot, r.chat_id, msg.from_user.id, texts.GENDER_ASK, Kb(inline_keyboard=[[
                 Btn(text=t, callback_data=f"gd:{r.chat_id}:{g}") for g, t in texts.GENDER_BTN.items()]]))
         return
@@ -818,7 +844,7 @@ async def cb_menu(cq: CallbackQuery):
     if what == "home":
         await show(cq, texts.welcome(), start_kb(cq.from_user.id))
     elif what == "rules":
-        await show(cq, texts.rules(), back)
+        await show(cq, texts.ROLES_MENU, role_menu_kb())
     elif what == "pro":
         await show(cq, texts.pro_info(cq.from_user.id), pro_kb())
     elif what in ("top", "topall"):  # oylik mavsum (standart) yoki umumiy
@@ -874,9 +900,9 @@ def prof_back() -> Btn:
     return Btn(text=texts.BACK_BTN, callback_data="m:profile")
 
 
-def card_btn() -> Btn:
-    """Stars o'rniga karta bilan: adminning profili (texts.card_note bilan birga)."""
-    return Btn(text=texts.CARD_BTN, url=f"https://t.me/{config.CARD_ADMIN}")
+def card_btn(tier: int) -> Btn:
+    """Pro karta orqali: olmosdagi kabi to'lov kartasi (cb_pro_card), narxi texts.card_note da."""
+    return Btn(text=texts.CARD_BTN, callback_data=f"pc:{tier}")
 
 
 def stars_kb(target: int = 0) -> Kb:
@@ -895,12 +921,18 @@ def gem_shop_kb(target: int = 0) -> Kb:
 
 def order_kb(o, copy: bool = True) -> Kb:
     """copy=False - to'lov kartasi (vidjet) ostida: nusxa tugmalari kartaning o'zida."""
-    back = 0 if o.target == o.payer else o.target
     cards = config.cards() if copy else {}
     copy = [[Btn(text=label, copy_text=CopyTextButton(text=cards[k]["n"]))]
             for k, label in (("uz", texts.COPY_CARD_BTN), ("xorij", texts.COPY_CARD_ABROAD_BTN)) if k in cards]
     return Kb(inline_keyboard=copy + [[Btn(text=texts.CANCEL_ORDER_BTN, callback_data=f"ox:{o.id}")],
-                                      [Btn(text=texts.BACK_BTN, callback_data=f"gp:{back}")]])
+                                      [Btn(text=texts.BACK_BTN, callback_data=_back_data(o))]])
+
+
+def _back_data(o) -> str:
+    """Buyurtmadan orqaga: Pro - o'sha daraja ekraniga, olmos - karta paketlariga (o'zim / do'stim)."""
+    if getattr(o, "pro_tier", None):
+        return f"pt:{o.pro_tier}"
+    return f"gp:{0 if o.target == o.payer else o.target}"
 
 
 async def _plain_name(target: int) -> str | None:
@@ -912,7 +944,7 @@ async def _plain_name(target: int) -> str | None:
 async def _order_card(cq: CallbackQuery, o, target: int) -> bool:
     """To'lov kartasi (vidjet) yangi xabar bo'lib, menyu xabari o'chadi. False - vidjet chiqmadi (matnli ekran)."""
     mid = await vidjet.send(cq.bot, cq.message.chat.id, vidjet.holat(o, await _plain_name(target)),
-                            texts.CARD_CAPTION, order_kb(o, copy=False))
+                            texts.PRO_CARD_CAPTION if o.pro_tier else texts.CARD_CAPTION, order_kb(o, copy=False))
     if not mid:
         return False
     await db.set_order_msg(o.id, mid)
@@ -978,7 +1010,7 @@ async def cb_card(cq: CallbackQuery):
 
 
 def _order_back(o) -> Kb:
-    return Kb(inline_keyboard=[[Btn(text=texts.BACK_BTN, callback_data=f"gp:{0 if o.target == o.payer else o.target}")]])
+    return Kb(inline_keyboard=[[Btn(text=texts.BACK_BTN, callback_data=_back_data(o))]])
 
 
 def admin_order_kb(oid: int) -> Kb:
@@ -1113,7 +1145,7 @@ def tier_kb(tier: int) -> Kb:
     dm, st = pro.PACKS[tier]
     return Kb(inline_keyboard=[[Btn(text=f"💎 {pro.DAYS} kun — {dm}", callback_data=f"pro:d:{tier}"),
                                 Btn(text=f"⭐ {pro.DAYS} kun — {st}", callback_data=f"pro:s:{tier}")],
-                               [card_btn()], [Btn(text=texts.BACK_BTN, callback_data="m:pro")]])
+                               [card_btn(tier)], [Btn(text=texts.BACK_BTN, callback_data="m:pro")]])
 
 
 def title_kb() -> Kb:
@@ -1163,6 +1195,27 @@ async def cmd_pro(msg: Message):
         return await msg.answer(texts.BANNED)
     MENU_FROM[msg.from_user.id] = "home"  # /pro buyrug'i: Orqaga - bosh menyu
     await msg.answer(texts.pro_info(msg.from_user.id), reply_markup=pro_kb())
+
+
+@router.callback_query(F.data.startswith("pc:"))
+async def cb_pro_card(cq: CallbackQuery):
+    """pc:<daraja> - Pro karta orqali: olmosdagi kabi buyurtma va to'lov kartasi (narxi pro.card_sum), chek -> admin
+    tasdiqlaydi -> db.approve_card_order Pro beradi. O'zi uchun (sovg'a yo'q)."""
+    tier = int(cq.data[3:]) if cq.data[3:].isdigit() else 0
+    if tier not in pro.PACKS or not await _user(cq):
+        return await cq.answer()
+    uid = cq.from_user.id
+    if pro.title(uid):
+        return await alert(cq, texts.TITLE_HAVE)
+    if not config.cards():
+        return await alert(cq, texts.card_off())
+    o = await db.create_card_order(uid, uid, 0, pro_tier=tier)
+    if not o:
+        return await cq.answer()
+    ASK[uid] = f"chek:{o.id}"  # endi shu yerga yuborilgan rasm - shu buyurtma cheki (on_check)
+    if not await _order_card(cq, o, 0):
+        await show(cq, texts.card_pay(o, config.cards()), order_kb(o))
+    await cq.answer()
 
 
 @router.callback_query(F.data.startswith("pro:"))
@@ -1573,6 +1626,8 @@ async def cb_order_admin(cq: CallbackQuery):
     await _card_state(cq.bot, o, "approved" if why == "1" else "rejected", "" if why == "1" else texts.REJECT_TELL[why])
     if why != "1":
         return await send(cq.bot, o.payer, texts.order_rejected(o, why))
+    if o.pro_tier:  # Pro buyurtmasi: muddat db.approve_card_order da uzaytirildi
+        return await send(cq.bot, o.payer, texts.pro_done(pro.until(o.target), o.pro_tier))
     payer = await db.get_user(o.payer)
     if o.target != o.payer:  # sovg'a: to'lovchiga va qabul qiluvchiga
         t = await db.get_user(o.target)
