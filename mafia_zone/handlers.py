@@ -1545,11 +1545,17 @@ async def cb_kind(cq: CallbackQuery):
 
 @router.callback_query(F.data.startswith("a:"))
 async def cb_action(cq: CallbackQuery):
-    _, gid, day, kind, target = cq.data.split(":")
+    """a:<o'yin>:<kun>:<harakat>:<nishon>[:<miltiq 1|0>]: miltiqli Komissar otishda avval so'raladi."""
+    _, gid, day, kind, target, *gun = cq.data.split(":")
     r = PLAYING.get(cq.from_user.id)
     if _stale(r, gid, day, NIGHT):
         return await _late(cq, texts.LATE_NIGHT)
-    if not await r.on_action(cq.from_user.id, int(day), kind, int(target)):
+    if kind == "shoot" and not gun and r.game.has_rifle(cq.from_user.id) and r.game.get(int(target)):
+        pre = f"a:{gid}:{day}:shoot:{target}"
+        await cq_edit(cq, r, texts.RIFLE_ASK, Kb(inline_keyboard=[
+            [Btn(text=texts.RIFLE_YES, callback_data=f"{pre}:1"), Btn(text=texts.RIFLE_NO, callback_data=f"{pre}:0")]]))
+        return await cq.answer()
+    if not await r.on_action(cq.from_user.id, int(day), kind, int(target), gun == ["1"]):
         return await cq.answer("❌ Bu harakat mumkin emas")
     t = r.game.get(int(target)) if int(target) else None
     via = await cq_edit(cq, r, texts.SKIPPED_NIGHT if kind == "skip" else texts.CHOSEN.get(kind) or texts.chosen(texts.mention(t.uid, t.name) if t else None))

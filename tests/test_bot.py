@@ -1771,3 +1771,41 @@ def test_rank_tags_after_game():
         await runner.set_rank_tags(bot, -700, [7001])
         assert not hasattr(bot, "tags")
     asyncio.run(go())
+
+
+def test_komissar_rifle_asks_before_shooting():
+    """🔫 Miltiqli Komissar otishda nishonni tanlasa - "Miltiqdan foydalanasizmi?" (Ha/Yo'q); Ha - o'q himoyadan o'tadi."""
+    from mafia_zone import handlers
+    from mafia_zone.engine.game import NIGHT, Game
+
+    async def go():
+        await db.init()
+        r = runner.Runner(FakeBot(), -4546, {})
+        g = Game.create(-4546, [(i, f"p{i}") for i in range(1, 7)], 3)
+        for p, role in zip(g.players, ("komissar", "don", "tinch", "tinch", "doktor", "tinch")):
+            p.role = role
+        g.players[0].items["rifle"] = 1
+        g.phase, g.day = NIGHT, 2
+        r.game, r.game_id = g, 78
+        handlers.PLAYING[1] = r
+        edits = []
+
+        async def edit_text(text, reply_markup=None, **kw):
+            edits.append((text, reply_markup))
+
+        def cq(data):
+            return SimpleNamespace(data=data, from_user=SimpleNamespace(id=1), answer=lambda *a, **k: asyncio.sleep(0),
+                                   message=SimpleNamespace(chat=SimpleNamespace(id=1), message_id=9, edit_text=edit_text))
+        try:
+            await handlers.cb_action(cq("a:78:2:shoot:2"))
+            text, kb = edits[-1]
+            assert "Miltiqdan foydalanasizmi" in text and 1 not in g.actions
+            assert [b.callback_data for row in kb.inline_keyboard for b in row] == ["a:78:2:shoot:2:1", "a:78:2:shoot:2:0"]
+            await handlers.cb_action(cq("a:78:2:shoot:2:1"))
+            assert g.actions[1] == ["shoot", 2] and g.rifle == [1] and "tanladingiz" in edits[-1][0]
+            await handlers.cb_action(cq("a:78:2:shoot:2:0"))  # fikrini o'zgartirdi - oddiy o'q
+            assert g.rifle == []
+        finally:
+            handlers.PLAYING.pop(1, None)
+            r.close()
+    asyncio.run(go())

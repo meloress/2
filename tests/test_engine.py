@@ -1454,3 +1454,67 @@ def test_doc_does_not_fool_ovchi():
     g = mk("don", "ovchi", "tinch", "tinch", "tinch", "tinch", p1={"doc": 1})
     ev = night(g, (2, "check", 1))
     assert [e.data["result"] for e in ev if e.kind == "checked"] == ["don"] and g.get(1).items["doc"] == 1
+
+
+def test_couple_bros_land_on_one_pair():
+    """💞 Aka va Uka bitta juftga: Akaning jufti bilan Uka egasi almashadi; sotib olingan rol tortib olinmaydi."""
+    g = couple_game("aka", "doktor", "don", "uka", "tinch", "tinch")
+    g.bros_to_pair()
+    assert [p.role for p in g.players] == ["aka", "uka", "don", "doktor", "tinch", "tinch"]
+    g = couple_game("aka", "doktor", "don", "uka")
+    g.get(2).items["r_doktor"] = 1  # Akaning jufti Doktorni sotib olgan - Ukaning jufti bilan almashadi
+    g.bros_to_pair()
+    assert [p.role for p in g.players] == ["don", "doktor", "aka", "uka"]
+    g = mk("aka", "doktor", "don", "uka")  # oddiy o'yin - o'zgarishsiz
+    g.bros_to_pair()
+    assert [p.role for p in g.players] == ["aka", "doktor", "don", "uka"]
+
+
+def test_komissar_rifle_pierces_every_protection():
+    """🔫 Miltiq: faqat Komissarda; o'qi Doktor, qalqon, immunitet (Sehrgar), Voris o'zgarishidan o'tadi; bir marta."""
+    g = mk("komissar", "doktor", "don", "tinch", "sehrgar", "mafiya", "tinch", "tinch", p1={"rifle": 1}, p3={"shield": 1})
+    g.day = 2
+    assert g.has_rifle(1) and not g.has_rifle(2)
+    assert g.submit(1, "shoot", 3, rifle=True) and g.submit(2, "heal", 3)
+    ev = g.resolve_night()
+    assert not g.get(3).alive and "shield" not in g.get(3).used  # Doktor ham, qalqon ham qutqarmadi
+    heal = next(e for e in ev if e.kind == "result" and e.uid == 2)
+    assert heal.data["died"] and not heal.data["ok"]  # Doktorga "hech kim hujum qilmadi" deyilmaydi
+    assert any(e.kind == "item_used" and e.uid == 1 and e.data["item"] == "rifle" for e in ev)
+    assert not g.has_rifle(1) and g.rifle == []  # bir o'yinda bir marta
+    g.start_voting(); g.resolve_vote()
+    assert g.submit(1, "shoot", 5, rifle=True) and 1 not in g.rifle  # miltiq tugadi - oddiy o'q
+    g.resolve_night()
+    assert g.get(5).alive  # Sehrgar Komissar o'qidan immun
+    # miltiq bilan Sehrgar ham, Voris ham o'ladi
+    for victim in ("sehrgar", "voris"):
+        g = mk("komissar", "don", victim, "tinch", "tinch", p1={"rifle": 1})
+        night(g)
+        g.start_voting(); g.resolve_vote()
+        assert g.submit(1, "shoot", 3, rifle=True)
+        g.resolve_night()
+        assert not g.get(3).alive and g.get(3).role == victim
+    # tanlovni o'zgartirsa yoki uxlatilsa - miltiq sarflanmaydi
+    g = mk("komissar", "kezuvchi", "don", "tinch", "tinch", p1={"rifle": 1})
+    g.day = 2
+    assert g.submit(1, "shoot", 3, rifle=True) and g.submit(1, "shoot", 3) and g.rifle == []
+    assert g.submit(1, "shoot", 3, rifle=True) and g.submit(2, "block", 1)
+    g.resolve_night()
+    assert g.get(3).alive and g.has_rifle(1)
+    g = mk("tinch", "komissar", "don", "tinch", p1={"rifle": 1})  # Komissar emas - miltiq ishlamaydi
+    assert not g.has_rifle(1)
+
+
+def test_vest_stops_qotil_and_yollanma_only():
+    """🦺 Bronejilet: Qotil va Yollanma qotildan 1 marta saqlaydi; mafiya/Komissar o'qidan emas (u yerda qalqon)."""
+    g = mk("don", "yollanma", "tinch", "qotil", "tinch", "tinch", "tinch", "tinch", p3={"vest": 1})
+    ev = night(g, (2, "hit", 3))
+    assert g.get(3).alive and "vest" in g.get(3).used and any(e.kind == "saved" and e.data["by"] == "vest" for e in ev)
+    ev = night(g, (4, "kill", 3))  # bir o'yinda bir marta
+    assert not g.get(3).alive
+    g = mk("don", "tinch", "tinch", "qotil", "tinch", "tinch", p3={"vest": 1, "shield": 1})
+    night(g, (1, "mafia_kill", 3), (4, "kill", 3))  # mafiya ham otdi - Bronejilet yetmaydi, qalqon ishlaydi
+    assert g.get(3).alive and g.get(3).used == ["shield"]
+    g = mk("don", "tinch", "tinch", "tinch", "tinch", p3={"vest": 1})
+    night(g, (1, "mafia_kill", 3))
+    assert not g.get(3).alive and g.get(3).items == {"vest": 1}

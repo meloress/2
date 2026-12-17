@@ -9,20 +9,24 @@ from .engine.roles import MAFIA, NEUTRAL, ROLES, TOWN
 
 PRO_TZ = timedelta(hours=5)  # sanalar Toshkent vaqtida
 TEAM = {TOWN: "👨 Tinch aholi", MAFIA: "🤵 Mafiya", NEUTRAL: "🪙 Neytral"}
-ITEMS = {"shield": "🛡 Qalqon", "verbena": "🌿 Verbena", "doc": "📄 Hujjat", "mask": "🎭 Maska",
-         "votesave": "⚖️ Ovoz himoyasi", "ticket": "🎟 Faol rol", "ironshield": "🪖 Temir qalqon"}
+ITEMS = {"shield": "🛡 Qalqon", "verbena": "🌿 Verbena", "vest": "🦺 Bronejilet", "doc": "📄 Hujjat", "mask": "🎭 Maska",
+         "votesave": "⚖️ Ovoz himoyasi", "ticket": "🎟 Faol rol", "ironshield": "🪖 Temir qalqon",
+         "rifle": "🔫 Miltiq"}
 ITEM_ABOUT = {
     "shield": "tunda hujumdan 1 marta saqlaydi",
     "verbena": "Vampir tishlashidan 1 marta saqlaydi",
+    "vest": "Qotil va Yollanma qotil hujumidan 1 marta saqlaydi",
     "doc": "tekshiruvda 1 marta \"Tinch\" ko'rsatadi (mafiya va yakka rollar uchun, Ovchiga ishlamaydi)",
     "mask": "osilsangiz, rolingiz guruhga ochilmaydi",
     "votesave": "osilishdan 1 marta saqlaydi",
     "ticket": "keyingi o'yinda oddiy Tinch o'rniga maxsus rol kafolatlanadi",
     "ironshield": "Konchi uchun: tunnel qulaganda 1 marta saqlaydi",
+    "rifle": "Komissar uchun: 1 marta otganda nishonni hech qanday himoya (Doktor, qalqon) qutqarmaydi",
 }
 ITEM_USED = {  # o'yinda ishlaganda shaxsiy xabar: "🛡 Qalqon sizni qutqardi: ..."
     "shield": "tunda sizga qilingan hujum qaytarildi",
     "verbena": "Vampir tishlay olmadi",
+    "vest": "qotilning hujumi qaytarildi",
     "doc": "tekshiruvda «Tinch aholi» bo'lib ko'rindingiz",
     "votesave": "dordan omon qoldingiz",
     "ironshield": "tunnel qulab tushdi, lekin siz kondan omon chiqdingiz",
@@ -30,7 +34,7 @@ ITEM_USED = {  # o'yinda ishlaganda shaxsiy xabar: "🛡 Qalqon sizni qutqardi: 
 for _c in config.ROLE_PICKS:  # "r_komissar": "🕵️‍♂️ Komissar Katani roli"
     ITEMS[f"r_{_c}"] = f"{ROLES[_c].name} roli"
     ITEM_ABOUT[f"r_{_c}"] = "keyingi o'yinda shu rol sizga tushadi"
-ALWAYS_SHOWN = ("shield", "verbena", "doc", "mask", "votesave")  # profilda 0 ta bo'lsa ham
+ALWAYS_SHOWN = ("shield", "verbena", "vest", "doc", "mask", "votesave")  # profilda 0 ta bo'lsa ham
 MASKED = "🎭 Maskali"
 
 
@@ -367,6 +371,7 @@ def skip_feed(role_code: str) -> str | None:
 RESULT = {  # (harakat, muvaffaqiyat) -> shaxsiy xabar; {t} - nishon
     ("heal", True): "💉 {t}ni o'limdan qutqardingiz!",
     ("heal", False): "💉 Siz {t}ni davoladingiz. Bu tun unga hech kim hujum qilmadi.",
+    ("heal_died", False): "💉 Siz {t}ni davoladingiz, lekin uni 🔫 miltiq o'qidan qutqarib bo'lmadi.",
     ("guard", True): "🛡 {t} sizning himoyangizda: ertaga uni osib bo'lmaydi.",
     ("block", True): "💤 {t}ga uyqu dori berdingiz.",
     ("disguise", True): "🎭 {t}ni niqobladingiz: bu tun tekshiruvda u Tinch bo'lib ko'rinadi.",
@@ -384,6 +389,7 @@ WHY = {  # hujum nega o'tmadi (Event data "why"): hujumchiga va mafiyaga aytilad
     "heal": "👨‍⚕️ uni Doktor davolab qo'ydi",
     "shield": "🛡 uning Qalqoni bor ekan",
     "verbena": "🌿 uning Verbenasi bor ekan",
+    "vest": "🦺 uning Bronejileti bor ekan",
     "immune": "💪 unga sizning kuchingiz yetmaydi",
     "transformed": "🧬 u Voris ekan — taqdiri o'zgarib, boshqa rolga aylandi",
     "gone": "🔥 u shu tun o'zini qurbon qilib bo'lgan edi",
@@ -430,6 +436,12 @@ DON_SKIPPED = "🤵🏻 Don bu tun hech kimga tegmaslikka qaror qildi."
 
 
 CHOSEN = {"dig": "👷‍♂️ Tunnel qazilmoqda...", "sacrifice": "🔥 Siz o'zingizni olovga tashlashga qaror qildingiz..."}
+
+
+RIFLE_YES = "✅ Ha"
+RIFLE_NO = "❌ Yo'q"
+
+RIFLE_ASK = "🔫 <b>Miltiqdan foydalanasizmi?</b>"
 
 
 def chosen(name: str | None) -> str:
@@ -508,6 +520,8 @@ SAVED_BY = {  # buyum qutqarsa - guruhga aniq (kim ekani aytilmaydi); Doktor qut
               "foydalandi va omon qoldi!",
     "verbena": f"{ITEMS['verbena'].split()[0]} Tunda Vampir kimnidir tishlamoqchi bo'ldi, lekin u "
                f"<b>{ITEMS['verbena'].split(' ', 1)[1]}</b>dan foydalandi va omon qoldi!",
+    "vest": f"{ITEMS['vest'].split()[0]} Tunda qotil kimnidir o'ldirmoqchi bo'ldi, lekin u "
+            f"<b>{ITEMS['vest'].split(' ', 1)[1]}</b>dan foydalandi va omon qoldi!",
 }
 QUIET = ["🌤 Mo'jiza! Bu tun hech kim halok bo'lmadi. Lekin bu uzoq davom etmaydi...",
          "🌤 Tinch tun. Hamma tirik... hozircha.",
@@ -541,12 +555,14 @@ def morning(g: Game, ev: list[Event]) -> tuple[list[str], list[tuple[int, str]]]
         elif k == "result":
             if e.data["kind"] == "visit" and e.data.get("attacked"):
                 t = VISIT_ATTACKED
+            elif e.data["kind"] == "heal" and e.data.get("died"):
+                t = RESULT[("heal_died", False)]
             else:
                 t = RESULT.get((e.data["kind"], e.data["ok"])) or (ATTACK_OK if e.data["ok"] else attack_fail(e.data.get("why")))
             priv.append((e.uid, t.format(t=f"<b>{n(e.target)}</b>")))
             if e.data.get("why") == "immune":
                 immune.add(e.target)
-            if e.data["kind"] == "heal" and e.target != e.uid:  # bemorga ham
+            if e.data["kind"] == "heal" and e.target != e.uid and not e.data.get("died"):  # bemorga ham (tirik bo'lsa)
                 priv.append((e.target, PATIENT[e.data["ok"]]))
         elif k == "mafia_idle":
             pub.append(f"🤵 Bu tun mafiya hech kimga tegmadi: {role('don')} nishon tanlamadi.")
@@ -636,6 +652,8 @@ def morning(g: Game, ev: list[Event]) -> tuple[list[str], list[tuple[int, str]]]
                        "omon chiqdi!")
         elif k == "item_used" and e.data["item"] == "mask":
             priv.append((e.uid, f"{ITEMS['mask']} ishladi: osilganingizda rolingiz guruhga ochilmadi."))
+        elif k == "item_used" and e.data["item"] == "rifle":
+            priv.append((e.uid, f"{ITEMS['rifle']}dan o'q uzdingiz: nishoningizni hech qanday himoya to'xtata olmaydi."))
         elif k == "item_used":
             used = ITEM_USED.get(e.data["item"]) or ITEM_ABOUT[e.data["item"]]
             priv.append((e.uid, f"{ITEMS[e.data['item']]} sizni qutqardi: {used}."))

@@ -67,8 +67,9 @@ def cards() -> dict:
 NEWS_URL = os.environ.get("NEWS_URL", "").strip()  # yangiliklar kanali, bo'sh bo'lsa tugma chiqmaydi
 BAD_WORDS: list[str] = []  # panelda qo'shilgan so'kinish so'zlari (settings "bad_words"); asosiylari moderation.py da
 ORDERS_CHAT: int | None = None  # karta cheklari shu guruhga (bot egasi u yerda /cheklar yozadi); None - egalarga shaxsiy
-SHOP = {"shield": 140, "verbena": 145, "doc": 190}  # dollar
-SHOP_GEMS = {"mask": 1, "votesave": 2, "ironshield": 1}  # olmos (Pro chegirmasi yo'q); ironshield - Konchi uchun
+SHOP = {"shield": 140, "verbena": 145, "vest": 150, "doc": 190}  # dollar; vest - Qotil/Yollanma qotildan
+SHOP_GEMS = {"mask": 1, "votesave": 2, "ironshield": 1, "rifle": 2}  # olmos (Pro chegirmasi yo'q); ironshield - Konchi,
+# rifle - Komissar uchun
 # Rolni tanlab olish, olmos (Tinchdan boshqa hamma rol). Narx - vazifaga qarab:
 # 1 - tungi harakati yo'q yoki oddiy; 2 - foydali harakat/maxsus g'alaba; 3 - kuchli (o'ldiradi yoki hal qiladi);
 # 4 - yakka g'olib qotillar va Konchi (o'yinda o'rtacha ~2 💎 qiymatida pul/olmos qazadi: narx undan yuqori)

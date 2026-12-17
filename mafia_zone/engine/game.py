@@ -71,7 +71,7 @@ def dig_loot(rng: random.Random) -> tuple[int, int]:
     return dollars, gems
 
 
-NO_AFSUNGAR = ("shield", "verbena", "votesave")  # Afsungarda ishlamaydigan himoyalar (buyum o'zida qoladi)
+NO_AFSUNGAR = ("shield", "verbena", "vest", "votesave")  # Afsungarda ishlamaydigan himoyalar (buyum o'zida qoladi)
 
 @dataclass
 class Event:
@@ -129,6 +129,7 @@ class Game:
     hunt: list = field(default_factory=list)  # [[Ovchi, nishon]]: tongda roli ochildi - kunduzi o'ldirishi mumkin
     vendetta: list = field(default_factory=list)  # [Afsungar, [qotillar]]: tunda o'ldirildi - kunduzi bittasini olib ketadi
     sides: dict = field(default_factory=dict)  # ⚪⚫ Oq-Qora o'yini: uid -> "oq"/"qora"; bo'sh - oddiy o'yin
+    rifle: list = field(default_factory=list)  # 🔫 shu tun miltiq bilan otayotgan Komissar(lar): himoya/immunitet o'tmaydi
 
     # ---------- yaratish va saqlash ----------
     @classmethod
@@ -162,6 +163,18 @@ class Game:
                     used.append((p.uid, item))
                     break
         return used
+
+    def bros_to_pair(self) -> None:
+        """💞 Paralar o'yini: Aka va Uka bitta juftga (biri Aka, biri Uka) - Akaning (yoki Ukaning) jufti bilan
+        ikkinchisining roli almashadi. Sotib olingan rol (r_<rol>) tortib olinmaydi; iloji bo'lmasa - o'zgarishsiz."""
+        bro = {p.role: p for p in self.players if p.role in ("aka", "uka")}
+        if not self.pairs or len(bro) < 2 or self.pairs.get(bro["aka"].uid) == bro["uka"].uid:
+            return
+        for mine, other in (("aka", "uka"), ("uka", "aka")):
+            mate, moved = self.get(self.pairs.get(bro[mine].uid)), bro[other]
+            if mate and not any(x.items.get(PICK + x.role) for x in (mate, moved)):
+                mate.role, moved.role = moved.role, mate.role
+                return
 
     def use_tickets(self) -> list[int]:
         """🎟 Faol rol: chipta egasi Tinch aholi bo'lsa, rolini tasodifiy maxsus rol bilan almashtiradi."""
@@ -261,7 +274,12 @@ class Game:
             return [x.uid for x in alive if x.uid != uid and x.role != "serjant"]
         return [x.uid for x in alive if x.uid != uid]
 
-    def submit(self, uid: int, kind: str, target: int | None = None) -> bool:
+    def has_rifle(self, uid: int) -> bool:
+        """🔫 Miltiq faqat Komissarda ishlaydi, bir o'yinda bir marta (Player.used)."""
+        p = self.get(uid)
+        return bool(p and p.role == "komissar" and p.items.get("rifle", 0) > 0 and "rifle" not in p.used)
+
+    def submit(self, uid: int, kind: str, target: int | None = None, rifle: bool = False) -> bool:
         acts = self.available_actions(uid)
         if kind == SKIP and acts:  # "Hech narsa qilmayman": harakat qilgan hisoblanadi (AFK emas)
             if "mafia_kill" in acts:
@@ -279,6 +297,10 @@ class Game:
             self.mafia_votes[uid] = target
         else:
             self.actions[uid] = [kind, target]
+        if uid in self.rifle:  # tanlovni almashtirdi
+            self.rifle.remove(uid)
+        if rifle and kind == "shoot" and self.has_rifle(uid):
+            self.rifle.append(uid)
         return True
 
     def all_acted(self) -> bool:
@@ -455,16 +477,22 @@ class Game:
                 p.alive, p.won = False, True
                 ev.append(Event("sacrificed", u))
 
+        # 🔫 Miltiq: Komissarning o'qi (uxlatilmagan/o'g'irlanmagan bo'lsa) hech qanday himoyada to'xtamaydi
+        gun = {u for u in self.rifle if acts.get(u, ("",))[0] == "shoot" and self._use(self.get(u), "rifle", ev)}
+        self.rifle = []
         deaths: dict[int, list[tuple[int, str, str]]] = {}
         heal_saved: set[int] = set()
         why: dict[int, str] = {}  # nishon omon qolgani sababi: heal / shield / verbena / transformed / gone
         for t, alist in attacks.items():
             v = self.get(t)
-            alist = [a for a in alist if not self._immune(v, a[1], a[2])]
+            alist = [a for a in alist if a[0] in gun or not self._immune(v, a[1], a[2])]
             if not alist:
                 continue
             if not v.alive:  # G'azabkor shu tun o'zini qurbon qildi
                 why[t] = "gone"
+                continue
+            if any(a[0] in gun for a in alist):  # davolash, qalqon, Voris o'zgarishi - hech biri qutqarmaydi
+                deaths[t] = alist
                 continue
             if t in healed:
                 why[t] = "heal"
@@ -480,8 +508,11 @@ class Game:
                 why[t] = "transformed"
                 continue
             only_bites = all(a[1] == "bite" for a in alist)
+            only_killers = all(a[1] in ("kill", "hit") for a in alist)  # 🦺 Qotil / Yollanma qotil
             if only_bites and self._use(v, "verbena", ev):
                 why[t] = "verbena"
+            elif only_killers and self._use(v, "vest", ev):
+                why[t] = "vest"
             elif self._use(v, "shield", ev):
                 why[t] = "shield"
             else:
@@ -533,8 +564,8 @@ class Game:
 
         # Shaxsiy natijalar: Doktor, Daydi (qotillik bo'lmasa), hujum qilganlar (mafiya ovozi - quyida, jamoaga)
         for u, (k, t, _) in acts.items():
-            if k == "heal":
-                ev.append(Event("result", u, t, {"kind": k, "ok": t in heal_saved}))
+            if k == "heal":  # died: davolanganni 🔫 miltiq o'qi baribir o'ldirdi
+                ev.append(Event("result", u, t, {"kind": k, "ok": t in heal_saved, "died": t in deaths}))
             elif k == "visit" and t not in deaths and u not in deaths:  # hujum bo'lib, nishon omon qolgan bo'lsa - shuni ko'radi
                 ev.append(Event("result", u, t, {"kind": k, "ok": False, "attacked": t in why}))
         for t, alist in attacks.items():  # ta'sir qilmagan (immunitet) hujum - nishon boshqa sababdan o'lsa ham "omon"

@@ -516,6 +516,7 @@ class Runner:
         if self.teams:
             self.game.sides = sides
         spent = self.game.use_role_picks() + [(u, "ticket") for u in self.game.use_tickets()]
+        self.game.bros_to_pair()  # 💞 Aka va Uka - bitta juft
         self.meta["started"] = time.time()
         self.game_id = await db.create_game(self.chat_id, self.state())
         if self.game_id is None:  # o'yin yaratilmadi - buyumlar yechilmaydi
@@ -931,14 +932,14 @@ class Runner:
         rows = grid([self._btn(label(t), f"a:{pre}:{kind}:{t}") for t in g.targets(uid, kind)])
         return Kb(inline_keyboard=rows + [skip] + back)
 
-    async def on_action(self, uid: int, day: int, kind: str, target: int) -> bool:
+    async def on_action(self, uid: int, day: int, kind: str, target: int, rifle: bool = False) -> bool:
         if kind == "blast":  # osilgan Afsungar: tanlagani shu zahoti o'ladi
             return await self._blast(uid, day, target)
         async with self.lock:
             g = self.game
             again = g is not None and (uid in g.actions or uid in g.mafia_votes)  # tanlovni almashtirdi
             prev = g.mafia_votes.get(uid, "-") if g else "-"
-            if not g or g.phase != NIGHT or g.day != day or not g.submit(uid, kind, target or None):
+            if not g or g.phase != NIGHT or g.day != day or not g.submit(uid, kind, target or None, rifle):
                 return False
             await self.save()
             if (mid := self.prompts.pop(uid, None)) is not None:
