@@ -723,7 +723,7 @@ def test_hidden_score_orders_winners():
     g = mk("don", "tinch", "tinch", "tinch", "doktor", "komissar")
     night(g, (1, "mafia_kill", 2), (5, "heal", 4), (6, "check", 1))  # tinch o'ldi, komissar Donni topdi
     assert g.get(1).score == 3 and g.get(6).score == 3 and g.get(5).score == 0
-    s5 = g.get(5).score + 1  # +1 - kunduzgi kun omon qoldi
+    s5 = g.get(5).score  # kun omon qoldi +1, ovoz bermadi -1
     night(g, (1, "mafia_kill", 3), (5, "heal", 3), (6, "check", 1))  # doktor qutqardi
     assert g.get(3).alive and g.get(5).score == s5 + 3
     g2 = Game.from_dict(json.loads(json.dumps(g.to_dict())))  # ball saqlanadi
@@ -742,6 +742,25 @@ def test_score_penalties():
     assert g.get(1).score == g.get(3).score == 1
     vote(g, (1, 2), (3, 2), (4, 2))  # mafiya osildi: tinchlar +2, Don (sherigini osdi) -1
     assert g.get(3).score > 0 and g.get(1).score < g.get(3).score
+
+
+def test_score_fair_rules():
+    """Qorovul dordan qutqarsa +3, Advokat niqobi Komissarni aldasa +2, osilmagan dushmanga ovoz +1,
+    ovoz bermaslik -1; ball teng bo'lsa ko'p kun yashagan yuqorida."""
+    from mafia_zone import texts
+    g = mk("don", "advokat", "qorovul", "komissar", "tinch", "tinch", "tinch", "tinch")
+    night(g, (2, "disguise", 1), (3, "guard", 5), (4, "check", 1))
+    assert g.get(2).score == 2  # niqob Komissarni aldadi
+    s = {p.uid: p.score for p in g.players}
+    vote(g, (1, 5), (2, 5), (4, 5), (6, 5), (7, 1), (8, 1))  # 5 osilishi kerak edi - Qorovul qutqardi
+    d = {p.uid: p.score - s[p.uid] - 1 for p in g.players}  # -1: kun omon qoldi
+    assert d[3] == 3 - 1  # qutqardi (+3), ovoz bermadi (-1)
+    assert d[7] == d[8] == 1 and d[6] == 0 and d[5] == -1  # Donga ovoz (osilmasa ham) +1; 5 ovoz bermadi
+    a, b = mk("tinch", "tinch").players
+    a.score = b.score = 3
+    b.days = 2
+    g2 = Game(1, 1, [a, b], afk_limit=0)
+    assert texts.game_over(g2).index("p2") < texts.game_over(g2).index("p1")  # teng ball - ko'p yashagan oldinda
 
 
 # ---------- tungi natija xabarlari ----------
@@ -1477,7 +1496,14 @@ def test_komissar_rifle_pierces_every_protection():
     assert g.has_rifle(1) and not g.has_rifle(2)
     assert g.submit(1, "shoot", 3, rifle=True) and g.submit(2, "heal", 3)
     ev = g.resolve_night()
-    assert not g.get(3).alive and "shield" not in g.get(3).used  # Doktor ham, qalqon ham qutqarmadi
+    assert not g.get(3).alive and "shield" in g.get(3).used  # Doktor ham, qalqon ham qutqarmadi; qalqon ketdi
+    assert any(e.kind == "item_used" and e.uid == 3 and e.data == {"item": "shield", "pierced": True} for e in ev)
+    pierced = next(e for e in ev if e.kind == "pierced")
+    assert pierced.target == 3 and pierced.data["by"] == ["heal", "shield"]
+    from mafia_zone import texts
+    _, priv = texts.morning(g, ev)
+    mine = [t for u, t in priv if u == 3]
+    assert mine == ["🔫 Tunda sizni miltiq bilan otishdi — 👨‍⚕️ Doktorning davosi, 🛡 Qalqoningiz yordam bera olmadi."]
     heal = next(e for e in ev if e.kind == "result" and e.uid == 2)
     assert heal.data["died"] and not heal.data["ok"]  # Doktorga "hech kim hujum qilmadi" deyilmaydi
     assert any(e.kind == "item_used" and e.uid == 1 and e.data["item"] == "rifle" for e in ev)

@@ -939,12 +939,15 @@ class Runner:
             g = self.game
             again = g is not None and (uid in g.actions or uid in g.mafia_votes)  # tanlovni almashtirdi
             prev = g.mafia_votes.get(uid, "-") if g else "-"
+            was_rifle = g is not None and uid in g.rifle
             if not g or g.phase != NIGHT or g.day != day or not g.submit(uid, kind, target or None, rifle):
                 return False
             await self.save()
             if (mid := self.prompts.pop(uid, None)) is not None:
                 self.picked[uid] = mid  # "tanladingiz" bo'lib qoladi - faza oxirida o'chirilmaydi
-            if not again and g.get(uid).alive:  # qayta tanlov va o'lgan Afsungar guruhga yozilmaydi (maska sir qolsin)
+            if uid in g.rifle and not was_rifle:  # 🔫 Ha bosildi - guruhga (qayta tanlovda ham)
+                self.live_lines.append(texts.RIFLE_FEED)
+            elif not again and g.get(uid).alive:  # qayta tanlov va o'lgan Afsungar guruhga yozilmaydi (maska sir qolsin)
                 line = texts.skip_feed(g.get(uid).role) if kind == SKIP else texts.act_feed(g.get(uid).role, kind)
                 if line:
                     self.live_lines.append(line)

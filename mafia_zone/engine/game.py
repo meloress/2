@@ -98,6 +98,7 @@ class Player:
     slept: int = 0  # Kezuvchi uxlatgan kun: shu kunduzi guruhga yoza olmaydi (Pro ham; raqam va admin "!" mumkin)
     idle: int = 0  # AFK hisoblagich
     score: int = 0  # yashirin hissa balli: faqat o'yin oxirida g'oliblarni tartiblash uchun, hech qayerda ko'rsatilmaydi
+    days: int = 0  # omon qolgan kunlar: ball teng bo'lsa ko'p yashagan yuqorida
 
     @property
     def team(self) -> str:
@@ -332,14 +333,14 @@ class Game:
         p = self.get(uid)
         return bool(p and p.alive)
 
-    def _use(self, p: Player, item: str, ev: list) -> bool:
+    def _use(self, p: Player, item: str, ev: list, pierced: bool = False) -> bool:
         if p.items.get(item, 0) <= 0 or item in p.used:  # nechta bo'lsa ham, bir o'yinda bir marta
             return False
         if p.role == "afsungar" and item in NO_AFSUNGAR:  # o'lsa ham qotilini olib ketadi - himoya kerak emas, yechilmaydi
             return False
         p.items[item] -= 1
         p.used.append(item)
-        ev.append(Event("item_used", p.uid, data={"item": item}))
+        ev.append(Event("item_used", p.uid, data={"item": item, "pierced": True} if pierced else {"item": item}))
         return True
 
     def _immune(self, v: Player, kind: str, src: str) -> bool:
@@ -413,7 +414,7 @@ class Game:
             ev.append(Event("robbed", u, t, data))
 
         # 2. Himoya va niqob
-        healed, disguised = set(), set()
+        healed, disguised = set(), {}  # disguised: nishon -> Advokat
         for u, (k, t, _) in acts.items():
             if k == "heal":
                 healed.add(t)
@@ -421,7 +422,7 @@ class Game:
                 self.guarded = t
                 ev.append(Event("result", u, t, {"kind": k, "ok": True}))
             elif k == "disguise":
-                disguised.add(t)
+                disguised[t] = u
                 ev.append(Event("result", u, t, {"kind": k, "ok": True}))
         for p in self.players:  # uxlatilgan/o'g'irlangan harakat bajarilmadi - ketma-ket cheklovga kirmaydi
             if p.role in ("doktor", "kezuvchi", "qorovul"):
@@ -439,6 +440,8 @@ class Game:
             if k == "check":
                 if self.get(t).team != self.get(u).team:  # haqiqiy jamoa bo'yicha (niqob ballga ta'sir qilmaydi)
                     self.get(u).score += 3
+                if t in disguised and self.get(t).team != TOWN and self.get(u).team == TOWN:  # niqob tinchni aldadi
+                    self.get(disguised[t]).score += 2
                 ev.append(Event("checked", u, t, {"result": self._appear(t, disguised, docced, ev, roles0[u])}))
             elif k == "interview":
                 ev.append(Event("interview", u, t, {"visitors": [x for x in visitors.get(t, []) if x != u]}))
@@ -493,6 +496,12 @@ class Game:
                 continue
             if any(a[0] in gun for a in alist):  # davolash, qalqon, Voris o'zgarishi - hech biri qutqarmaydi
                 deaths[t] = alist
+                broke = [w for w, on in (("immune", any(self._immune(v, a[1], a[2]) for a in alist)),
+                                         ("heal", t in healed)) if on]
+                if self._use(v, "shield", ev, pierced=True):  # qalqon ham ketadi (yordam bermagan bo'lsa ham)
+                    broke.append("shield")
+                if broke:  # o'lganga: himoyasi miltiqqa yordam bera olmadi
+                    ev.append(Event("pierced", target=t, data={"by": broke}))
                 continue
             if t in healed:
                 why[t] = "heal"
@@ -744,6 +753,11 @@ class Game:
                 tally[t] = tally.get(t, 0) + (2 if self.get(v).role == "janob" else 1)
         top = max(tally.values(), default=0)
         leaders = [t for t, c in tally.items() if c == top]
+        for p in self.alive():  # dushmanga ovoz +1 (osilsa _hang yana +1); ovoz bermaslik -1 ("hech kimga" - ovoz)
+            if p.uid not in self.votes:
+                p.score -= 1 if p.mute_day != self.day else 0
+            elif (t := self.votes[p.uid]) is not None and self.get(t).team != p.team:
+                p.score += 1
         if len(leaders) != 1:  # hech kimga ovoz yo'q yoki eng ko'p ovozda teng - osilmaydi
             ev.append(Event("no_hang"))
         elif self.confirm:  # Qorovul himoyasi tasdiqdan keyin (resolve_confirm): avval 👍/👎 chiqadi (egasining talabi)
@@ -751,6 +765,7 @@ class Game:
             ev.append(Event("candidate", target=leaders[0], data={"votes": top}))
             return ev
         elif leaders[0] == self.guarded:
+            self._guard_score(leaders[0])
             ev.append(Event("guard_saved", target=leaders[0]))
         elif self._hang(leaders[0], {"votes": top}, ev):
             return ev
@@ -780,12 +795,19 @@ class Game:
             return self._end_day(ev)
         if yes > no:  # faqat 👍 ko'p bo'lsa osiladi; teng (0:0 ham) yoki 👎 ko'p - rahm
             if t == self.guarded:  # rozi bo'lishdi, lekin Qorovul qutqardi
+                self._guard_score(t)
                 ev.append(Event("guard_saved", target=t, data={"yes": yes, "no": no}))
             elif self._hang(t, {"votes": yes, "yes": yes, "no": no}, ev):
                 return ev
         else:
             ev.append(Event("spared", target=t, data={"yes": yes, "no": no}))
         return self._end_day(ev)
+
+    def _guard_score(self, t: int) -> None:
+        """Qorovul jamoadoshini dordan qutqardi: +3 (last_target - tunda haqiqatan bajarilgan himoyasi)."""
+        for p in self.players:
+            if p.role == "qorovul" and p.last_target == t and p.team == self.get(t).team:
+                p.score += 3
 
     def _hang(self, t: int, data: dict, ev: list) -> bool:
         """Osish. True qaytarsa, o'yin shu zahoti tugadi (Podshoh)."""
@@ -802,9 +824,9 @@ class Game:
             v.won = True
             if not data.get("masked") and not self.sideless:
                 ev.append(Event("suitsid_won", target=t))
-        for u, x in self.votes.items():  # dushmanni osishga ovoz +2, jamoadoshni -1
+        for u, x in self.votes.items():  # dushmanni osishga ovoz jami +2 (+1 resolve_vote'da), jamoadoshni -1
             if x == t:
-                self.get(u).score += 2 if self.get(u).team != v.team else -1
+                self.get(u).score += 1 if self.get(u).team != v.team else -1
         ev.append(Event("hanged", target=t, data={**data, "role": v.role}))
         if v.role == "podshoh" and not self.sideless:
             self.guarded = None
@@ -824,6 +846,7 @@ class Game:
         self.phase = NIGHT
         for p in self.alive():
             p.score += 1  # yana bir kun omon qoldi
+            p.days += 1
         self._kick_afk(ev)
         self._after_deaths(ev)
         self.guarded = None

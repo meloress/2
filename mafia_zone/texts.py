@@ -396,6 +396,15 @@ WHY = {  # hujum nega o'tmadi (Event data "why"): hujumchiga va mafiyaga aytilad
     "blocked": "💤 Donga uyqu dori berishdi — mafiya bu tun hujum qila olmadi",
     "stolen": "🤹 Aferist mafiyaning hujumini o'g'irlab ketdi",
 }
+RIFLE_FEED = "🔫 Kimdir miltiqdan o'q uzdi..."
+PIERCED = {"shield": "🛡 Qalqoningiz", "heal": "👨‍⚕️ Doktorning davosi", "immune": "💪 Immunitetingiz"}
+
+
+def pierced(by: list) -> str:
+    """Miltiq o'qi bilan o'ldirilganga: qaysi himoyasi yordam bera olmadi (qalqon sarflandi)."""
+    return f"🔫 Tunda sizni miltiq bilan otishdi — {', '.join(PIERCED[w] for w in by)} yordam bera olmadi."
+
+
 IMMUNE_YOU = "💪 Tunda sizga hujum qilishdi, lekin bu hujum sizga ta'sir qilmadi!"
 VISIT_ATTACKED = "🍾 {t}ning uyiga tunda kimdir hujum qildi, lekin u omon qoldi — qotillik bo'lmadi."
 
@@ -652,6 +661,10 @@ def morning(g: Game, ev: list[Event]) -> tuple[list[str], list[tuple[int, str]]]
                        "omon chiqdi!")
         elif k == "item_used" and e.data["item"] == "mask":
             priv.append((e.uid, f"{ITEMS['mask']} ishladi: osilganingizda rolingiz guruhga ochilmadi."))
+        elif k == "item_used" and e.data.get("pierced"):  # miltiq o'qida sarflangan qalqon - "pierced" xabari bor
+            pass
+        elif k == "pierced":
+            priv.append((e.target, pierced(e.data["by"])))
         elif k == "item_used" and e.data["item"] == "rifle":
             priv.append((e.uid, f"{ITEMS['rifle']}dan o'q uzdingiz: nishoningizni hech qanday himoya to'xtata olmaydi."))
         elif k == "item_used":
@@ -855,7 +868,8 @@ WINNER_STORY = {
 
 
 def game_over(g: Game, minutes: int | None = None) -> str:
-    order = sorted(g.players, key=lambda p: (-p.score, not p.alive))  # yashirin hissa balli bo'yicha (ko'rsatilmaydi)
+    # yashirin hissa balli bo'yicha (ko'rsatilmaydi); teng bo'lsa tirik, keyin ko'p kun yashagan
+    order = sorted(g.players, key=lambda p: (-p.score, not p.alive, -p.days))
     won = [p for p in order if p.won]
     rest = [p for p in order if not p.won]
     lines = ["🏁 <b>O'yin tugadi!</b>"]

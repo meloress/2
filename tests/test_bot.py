@@ -1803,6 +1803,7 @@ def test_komissar_rifle_asks_before_shooting():
             assert [b.callback_data for row in kb.inline_keyboard for b in row] == ["a:78:2:shoot:2:1", "a:78:2:shoot:2:0"]
             await handlers.cb_action(cq("a:78:2:shoot:2:1"))
             assert g.actions[1] == ["shoot", 2] and g.rifle == [1] and "tanladingiz" in edits[-1][0]
+            assert r.live_lines == ["🔫 Kimdir miltiqdan o'q uzdi..."]  # guruhga, tunda
             await handlers.cb_action(cq("a:78:2:shoot:2:0"))  # fikrini o'zgartirdi - oddiy o'q
             assert g.rifle == []
         finally:
