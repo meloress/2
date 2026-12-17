@@ -9,6 +9,7 @@ import hashlib
 import hmac
 import json
 import logging
+import random
 import re
 import secrets
 import time
@@ -224,17 +225,24 @@ async def security(req: web.Request, handler):
     return resp
 
 
+# sovg'a sahifasida cookie/sessiya yo'q (faqat initData) - web.telegram.org ichida ochilishi mumkin
+# blob: - three.js GLB ichidagi teksturalarni blob URL orqali fetch qiladi
+GIFT_CSP = (CSP.replace("frame-ancestors 'none'", "frame-ancestors https://web.telegram.org")
+            .replace("connect-src 'self'", "connect-src 'self' blob:"))
+
+
 def _harden(req: web.Request, resp) -> None:
     h = resp.headers
-    h["Content-Security-Policy"] = CSP
+    h["Content-Security-Policy"] = GIFT_CSP if req.path == "/gift" else CSP
     h["X-Content-Type-Options"] = "nosniff"
-    h["X-Frame-Options"] = "DENY"
+    if req.path != "/gift":
+        h["X-Frame-Options"] = "DENY"
     h["Referrer-Policy"] = "no-referrer"
     h["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
     h["Cross-Origin-Opener-Policy"] = "same-origin"
     if _https(req):
         h["Strict-Transport-Security"] = "max-age=31536000"
-    if req.path.startswith("/api/") or req.path in ("/", "/auth"):
+    if req.path.startswith("/api/") or req.path in ("/", "/auth", "/gift"):
         h["Cache-Control"] = "no-store"
 
 
@@ -250,7 +258,7 @@ async def role_of(uid: int) -> str | None:
     return role
 
 
-PUBLIC_API = {"/api/public", "/api/tg-auth"}
+PUBLIC_API = {"/api/public", "/api/tg-auth", "/api/gift"}
 
 
 @web.middleware
@@ -1056,6 +1064,51 @@ async def page_index(req: web.Request) -> web.Response:
     return web.Response(text=_index_cache["html"], content_type="text/html", charset="utf-8")
 
 
+async def page_gift(req: web.Request) -> web.Response:
+    """🎁 Yangi yil qutisi mini ilovasi (sovg'a xabaridagi tugma)."""
+    if "gift" not in _index_cache:
+        v = str(int(max((STATIC / f).stat().st_mtime for f in ("gift.js", "gift.css", "gift3d.js"))))
+        _index_cache["gift"] = (STATIC / "gift.html").read_text(encoding="utf-8").replace("__V__", v)
+    return web.Response(text=_index_cache["gift"], content_type="text/html", charset="utf-8")
+
+
+def _gift_view(prize: str | None, swap: int = 0) -> dict:
+    """Sahifa uchun oddiy matn: [[emoji, nom], ...] (bir nechta buyum bo'lsa - har biri alohida)."""
+    if not prize:
+        return {}
+    name = texts.ITEMS[prize] if prize in texts.ITEMS else re.sub(r"<[^>]+>", "", texts.gift_name(prize))  # rol: o'z emojisi
+    parts = [f"💎 {swap} olmos"] if swap else name.split(" + ")
+    return {"prize": prize, "parts": [p.split(" ", 1) for p in parts],
+            "note": f"Sizda cheksiz Pro bor — {name} o'rniga" if swap else ""}
+
+
+async def api_gift(req: web.Request) -> web.Response:
+    """Mini app: {init, open, demo}. Kim ekanini faqat Telegram imzosi (initData) aytadi.
+    open bo'lmasa - holat; open - db.open_gift (bir marta, tranzaksiyada) + chatga 🎉 xabar.
+    demo - faqat bot egalariga: tasodifiy sovg'a, hech narsa yozilmaydi."""
+    data = await body(req)
+    uid = tg_init_uid(str(data.get("init", ""))[:4096])
+    if not uid:
+        return web.json_response({"error": "Telegram orqali oching"}, status=403)
+    base = {"bot": runner.BOT_USERNAME}
+    if data.get("demo"):
+        if uid not in config.ADMIN_IDS:
+            return web.json_response({"error": "Ruxsat yo'q"}, status=403)
+        if not data.get("open"):
+            return ok({**base, "status": "ready"})
+        prize = random.choices(list(config.GIFT_PRIZES), weights=list(config.GIFT_PRIZES.values()))[0]
+        if prize == "role":
+            prize = f"r_{random.choice(sorted(config.ROLE_PICKS))}"
+        return ok({**base, "status": "ok", **_gift_view(prize)})
+    if not data.get("open"):
+        status, prize = await db.gift_status(uid)
+        return ok({**base, "status": status, **_gift_view(prize)})
+    status, prize, swap = await db.open_gift(uid)
+    if status == "ok" and BOT:
+        runner.spawn(runner.send(BOT, uid, texts.gift_won(prize, swap), effect=runner.EFFECT_WIN))
+    return ok({**base, "status": status, **_gift_view(prize, swap)})
+
+
 async def healthz(req: web.Request) -> web.Response:
     return web.Response(text="ok")
 
@@ -1066,6 +1119,8 @@ def make_app() -> web.Application:
     r.add_get("/", page_index)
     r.add_get("/auth", page_auth)
     r.add_get("/healthz", healthz)
+    r.add_get("/gift", page_gift)
+    r.add_post("/api/gift", api_gift)
     r.add_static("/static/", STATIC, append_version=False)
     r.add_get("/api/public", api_public)
     r.add_post("/api/tg-auth", api_tg_auth)

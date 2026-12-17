@@ -8,7 +8,7 @@ from pathlib import Path
 from aiogram import Bot, F, Router
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
 from aiogram.filters import Command, CommandObject, CommandStart
-from aiogram.types import CallbackQuery, ChatMemberUpdated, CopyTextButton, ErrorEvent, FSInputFile, LabeledPrice, PreCheckoutQuery, InlineKeyboardButton as Btn, InlineKeyboardMarkup as Kb, Message
+from aiogram.types import CallbackQuery, ChatMemberUpdated, CopyTextButton, ErrorEvent, FSInputFile, LabeledPrice, PreCheckoutQuery, InlineKeyboardButton as Btn, InlineKeyboardMarkup as Kb, Message, WebAppInfo
 
 from . import config, db, moderation, pro, texts, vidjet
 from .engine.game import CONFIRM, DAY, FINISHED, NIGHT, VOTING
@@ -1463,6 +1463,50 @@ async def cmd_donate(msg: Message, bot: Bot, command: CommandObject):
 @router.message(Command("donate"), PRIVATE)
 async def cmd_donate_pm(msg: Message):
     await msg.answer(texts.DONATE_PM)
+
+
+def gift_kb(demo: bool = False) -> Kb:
+    """🎁 Qutini ochish: mini ilova (animatsiyali quti), panel https bo'lmasa - oddiy tugma (cb_gift)."""
+    if config.PANEL_URL.startswith("https://"):
+        url = f"{config.PANEL_URL}/gift" + ("?demo=1" if demo else "")
+        return Kb(inline_keyboard=[[Btn(text=texts.GIFT_BTN, web_app=WebAppInfo(url=url))]])
+    return Kb(inline_keyboard=[[Btn(text=texts.GIFT_BTN, callback_data="gift")]])
+
+
+@router.message(Command("giftdemo"), PRIVATE, F.from_user.id.in_(config.ADMIN_IDS))
+async def cmd_giftdemo(msg: Message, bot: Bot):
+    """Bot egasi uchun: quti xabari va mini ilova sinovda (tasodifiy sovg'a, hech narsa berilmaydi)."""
+    await send(bot, msg.chat.id, texts.GIFT_PM, gift_kb(demo=True))
+
+
+async def new_year_gift(bot: Bot) -> None:
+    """🎁 GIFT_AT da: botda bo'lganlarga quti xabari (qayta ishga tushsa - qolganlarga), keyin baraban
+    xabar yetib borganlar soniga qarab. GIFT_UNTIL dan keyin ishlamaydi."""
+    while db.now() < config.GIFT_UNTIL:
+        if db.now() < config.GIFT_AT:
+            await asyncio.sleep(min(60, (config.GIFT_AT - db.now()).total_seconds() + 1))
+            continue
+        try:
+            kb = gift_kb()
+            for uid in await db.gift_prepare():
+                await db.gift_mark(uid, await send(bot, uid, texts.GIFT_PM, kb) is not None)
+            log.info("yangi yil qutisi: %s chipta", await db.gift_tickets())
+            return
+        except Exception:
+            log.exception("yangi yil qutisi")
+            await asyncio.sleep(60)
+
+
+@router.callback_query(F.data == "gift")
+async def cb_gift(cq: CallbackQuery):
+    status, prize, swap = await db.open_gift(cq.from_user.id)
+    if status != "ok":
+        msg = {"taken": texts.GIFT_TAKEN, "none": texts.GIFT_NONE, "late": texts.GIFT_LATE, "wait": texts.GIFT_WAIT}
+        return await cq.answer(msg[status], show_alert=True)
+    text = texts.gift_won(prize, swap)
+    if not await edit(cq.bot, cq.message.chat.id, cq.message.message_id, text):
+        await send(cq.bot, cq.from_user.id, text)
+    await cq.answer("🎉")
 
 
 async def season_payouts(bot: Bot) -> None:

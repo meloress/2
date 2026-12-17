@@ -1,4 +1,5 @@
 """PostgreSQL (lokalda SQLite) modellari va so'rovlar. Balans o'zgarishlari atomar UPDATE bilan."""
+import random
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import (JSON, BigInteger, Boolean, DateTime, Index, Integer, String, Text, case, delete, func,
@@ -122,6 +123,23 @@ class Payment(Base):
     amount: Mapped[int] = mapped_column(Integer, default=0)
     charge_id: Mapped[str | None] = mapped_column(String(128), unique=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class Gift(Base):
+    """🎁 Yangi yil qutisi: har odamga bitta. new -> sent (xabar yetdi) / failed (bloklagan) -> opened."""
+    __tablename__ = "gifts"
+    user_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    status: Mapped[str] = mapped_column(String(8), default="new")
+    prize: Mapped[str | None] = mapped_column(String(16))
+    opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class GiftTicket(Base):
+    """Baraban: xabar yetib borganlar soniga qarab config.GIFT_PRIZES foizida. user_id - kim oldi."""
+    __tablename__ = "gift_tickets"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    prize: Mapped[str] = mapped_column(String(16))
+    user_id: Mapped[int | None] = mapped_column(BigInteger, index=True)
 
 
 class LobbyRow(Base):
@@ -768,6 +786,114 @@ async def all_user_ids() -> list[int]:
 
 
 TASHKENT = timedelta(hours=5)
+
+
+# ---------- 🎁 Yangi yil qutisi ----------
+# kod -> (dollar, olmos, buyumlar, Pro darajasi); "role" - tasodifiy r_<rol>
+GIFT = {"d300": (300, 0, (), 0), "d600": (600, 0, (), 0), "d2027": (2027, 0, (), 0),
+        "g1": (0, 1, (), 0), "g3": (0, 3, (), 0), "g5": (0, 5, (), 0),
+        "prot": (0, 0, ("shield", "verbena", "doc"), 0), "maskv": (0, 0, ("mask", "votesave"), 0),
+        "role": (0, 0, (), 0), "pro1": (0, 0, (), 1), "pro2": (0, 0, (), 2), "pro3": (0, 0, (), 3)}
+
+
+def gift_counts(n: int, base: dict | None = None) -> dict[str, int]:
+    """n ta chipta, base foizida (eng katta qoldiq usuli: jami aniq n)."""
+    base = base or config.GIFT_PRIZES
+    total = sum(base.values())
+    raw = {k: v * n / total for k, v in base.items()}
+    out = {k: int(x) for k, x in raw.items()}
+    for k in sorted(raw, key=lambda k: raw[k] - out[k], reverse=True)[:n - sum(out.values())]:
+        out[k] += 1
+    return out
+
+
+async def gift_prepare() -> list[int]:
+    """GIFT_AT dan oldin kelgan (ban emas) har kimga qator; hali yuborilmaganlar ro'yxati (qayta ishga tushsa ham)."""
+    async with Session.begin() as s:
+        have = set((await s.scalars(select(Gift.user_id))).all())
+        if not await s.scalar(select(func.count()).select_from(GiftTicket)):
+            ids = (await s.scalars(select(User.telegram_id).where(
+                User.banned.is_(False), User.created_at < config.GIFT_AT))).all()
+            s.add_all(Gift(user_id=u, status="new") for u in ids if u not in have)
+        await s.flush()
+        return list((await s.scalars(select(Gift.user_id).where(Gift.status == "new"))).all())
+
+
+async def gift_mark(uid: int, ok: bool) -> None:
+    async with Session.begin() as s:
+        await s.execute(update(Gift).where(Gift.user_id == uid, Gift.status == "new")
+                        .values(status="sent" if ok else "failed"))
+
+
+async def gift_tickets() -> int:
+    """Hammaga yuborilgach baraban: xabar yetganlar soniga qarab (bir marta). Chiptalar soni."""
+    async with Session.begin() as s:
+        if n := await s.scalar(select(func.count()).select_from(GiftTicket)):
+            return n
+        sent = await s.scalar(select(func.count()).select_from(Gift).where(Gift.status.in_(("sent", "opened"))))
+        s.add_all(GiftTicket(prize=k) for k, c in gift_counts(sent).items() for _ in range(c))
+        return sent
+
+
+async def gift_status(uid: int) -> tuple[str, str | None]:
+    """Mini app ochilganda, qutiga tegmasdan: "ready" / "taken" (sovg'a bilan) / "none" / "wait" / "late"."""
+    if now() >= config.GIFT_UNTIL:
+        return "late", None
+    async with Session() as s:
+        g = await s.get(Gift, uid)
+        if not g or g.status in ("new", "failed"):
+            return "none", None
+        if g.status == "opened":
+            return "taken", g.prize
+        return ("ready" if await s.scalar(select(func.count()).select_from(GiftTicket)) else "wait"), None
+
+
+async def open_gift(uid: int) -> tuple[str, str | None, int]:
+    """("ok", sovg'a, Toifa egasiga Pro o'rniga olmos) yoki ("taken"/"none"/"wait"/"late", sovg'a, 0).
+    Holat o'zgarishi, chipta va sovg'a - bitta tranzaksiyada (ikki bosish bitta sovg'a)."""
+    if now() >= config.GIFT_UNTIL:
+        return "late", None, 0
+    async with Session.begin() as s:
+        g = await s.get(Gift, uid)
+        if not g or g.status in ("new", "failed"):
+            return "none", None, 0
+        if g.status == "opened":
+            return "taken", g.prize, 0
+        if not await s.scalar(select(func.count()).select_from(GiftTicket)):
+            return "wait", None, 0  # hali hammaga yuborilmoqda
+        r = await s.execute(update(Gift).where(Gift.user_id == uid, Gift.status == "sent")
+                            .values(status="opened", opened_at=now()))
+        if r.rowcount != 1:
+            return "taken", None, 0
+        prize = None
+        for _ in range(50):  # bir vaqtda ochganlar bitta chiptani tanlasa - qaytadan
+            tid = await s.scalar(select(GiftTicket.id).where(GiftTicket.user_id.is_(None)).order_by(func.random()).limit(1))
+            if tid is None:
+                break
+            if (await s.execute(update(GiftTicket).where(GiftTicket.id == tid, GiftTicket.user_id.is_(None))
+                                .values(user_id=uid))).rowcount == 1:
+                prize = await s.scalar(select(GiftTicket.prize).where(GiftTicket.id == tid))
+                break
+        prize = prize or "d300"  # baraban tugagan bo'lsa (bo'lmasligi kerak) - eng oddiy sovg'a
+        if prize == "role":
+            prize = f"r_{random.choice(sorted(config.ROLE_PICKS))}"
+        dollars, gems, items, tier = GIFT.get(prize, (0, 0, (prize,), 0))
+        swap = 0
+        if tier:
+            u = await s.get(User, uid)
+            if u and u.title and _aware(u.pro_until) and _aware(u.pro_until) > now():  # cheksiz Pro bor - o'rniga olmos
+                swap = gems = pro.PACKS[tier][0]
+            else:
+                s.add(Payment(user_id=uid, method="gift", days=pro.DAYS, amount=0))
+                await _extend(s, uid, pro.DAYS, tier)
+        if dollars or gems:
+            await s.execute(update(User).where(User.telegram_id == uid)
+                            .values(dollars=User.dollars + dollars, diamonds=User.diamonds + gems))
+        for it in items:
+            await _add_item(s, uid, it, 1)
+            await s.execute(update(Inventory).where(Inventory.user_id == uid, Inventory.item == it).values(enabled=True))
+        await s.execute(update(Gift).where(Gift.user_id == uid).values(prize=prize))
+        return "ok", prize, swap
 
 
 def month_key(t: datetime | None = None) -> str:

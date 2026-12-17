@@ -1347,6 +1347,37 @@ def season_head(key: str, days_left: int) -> str:
     return f"📅 <i>{month_name(key)} mavsumi · tugashiga {days_left} kun</i>\n🎁 {prizes}"
 
 
+# ---------- 🎁 Yangi yil qutisi ----------
+GIFT_PM = ("🎄 <b>Yangi yil muborak!</b>\n\n"
+           "🤵 <b>Admiral Mafia</b> sizga 🎁 <b>sovg'a qutisi</b> tayyorladi! Ichida dollar, olmos, himoya buyumlari "
+           "yoki hatto 👑 <b>Pro</b> bo'lishi mumkin.\n\n"
+           "⏳ Qutini <b>7-yanvar</b> oxirigacha oching.")
+GIFT_BTN = "🎁 Qutini ochish"
+GIFT_NAMES = {"d300": "💵 <b>300 dollar</b>", "d600": "💵 <b>600 dollar</b>", "d2027": "🎆 <b>2027 dollar</b>",
+              "g1": "💎 <b>1 olmos</b>", "g3": "💎 <b>3 olmos</b>", "g5": "💎 <b>5 olmos</b>",
+              "prot": "🛡 <b>Qalqon</b> + 🌿 <b>Verbena</b> + 📄 <b>Hujjat</b>",
+              "maskv": "🎭 <b>Maska</b> + ⚖️ <b>Ovozdan himoya</b>",
+              "pro1": "👑 <b>Pro 1-daraja</b> — 7 kun", "pro2": "👑 <b>Pro 2-daraja</b> — 7 kun",
+              "pro3": "👑 <b>Pro 3-daraja</b> — 7 kun"}
+GIFT_TAKEN = "🎁 Siz qutingizni allaqachon ochgansiz."
+GIFT_NONE = "🎁 Sizga sovg'a qutisi yo'q."
+GIFT_LATE = "⌛️ Qutini ochish muddati tugadi."
+GIFT_WAIT = "⏳ Sovg'alar hammaga tarqatilmoqda — bir daqiqadan keyin qayta bosing."
+
+
+def gift_name(prize: str) -> str:
+    if prize.startswith("r_"):
+        return f"🎯 <b>{ITEMS.get(prize, prize)}</b>"
+    return GIFT_NAMES.get(prize, prize)
+
+
+def gift_won(prize: str, swap: int = 0) -> str:
+    """Quti ochildi. swap: cheksiz Pro (Toifa) egasiga Pro o'rniga olmos."""
+    got = f"💎 <b>{swap} olmos</b>\n<i>(sizda cheksiz Pro bor — {gift_name(prize)} o'rniga)</i>" if swap else gift_name(prize)
+    return (f"🎉 <b>Tabriklaymiz!</b>\n\nQutingizdan chiqdi: {got}\n\n"
+            "Sovg'a hisobingizga tushdi. Yangi yilingiz omadli o'tsin! 🎄")
+
+
 def season_won(key: str, place: int, prize: int) -> str:
     return (f"🎉 <b>{month_name(key)} mavsumi yakunlandi!</b>\n"
             f"Siz oylik reytingda {_place(place - 1)} <b>{place}-o'rinni</b> egalladingiz va <b>{prize} 💎</b> oldingiz!")
