@@ -650,6 +650,10 @@ def test_last_words_timeout_notifies_and_vote_kb_marks_mates():
         rows = r.vote_kb(1).inline_keyboard
         assert all(len(row) == 1 for row in rows)  # bir ustun
         assert [rows[0][0].text, rows[1][0].text] == ["2. 🤵🏼 " + pro.short("b"), "3. " + pro.short("c")]
+        r.game = Game(-4243, 1, [Player(1, "a", "don"), Player(2, "b", "advokat"), Player(3, "c", "tinch")])
+        btn = [x.text for row in r.night_kb(2).inline_keyboard for x in row]  # Advokat: hamma, sherigi emoji bilan
+        assert btn[:3] == ["1. 🤵🏻 " + pro.short("a"), "2. " + pro.short("b"), "3. " + pro.short("c")]
+        r.game.players.append(Player(4, "d", "tinch", alive=False))
         r.last_words = {4: _t.time() + 0.05}
         await r._last_words_timeout(4, r.last_words[4])
         assert bot.sent[-1] == (4, texts.LAST_WORDS_TIMEOUT) and 4 not in r.last_words

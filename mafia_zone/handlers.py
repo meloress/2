@@ -1465,18 +1465,18 @@ async def cmd_donate_pm(msg: Message):
     await msg.answer(texts.DONATE_PM)
 
 
-def gift_kb(demo: bool = False) -> Kb:
+def gift_kb(demo: str = "") -> Kb:
     """🎁 Qutini ochish: mini ilova (animatsiyali quti), panel https bo'lmasa - oddiy tugma (cb_gift)."""
     if config.PANEL_URL.startswith("https://"):
-        url = f"{config.PANEL_URL}/gift" + ("?demo=1" if demo else "")
-        return Kb(inline_keyboard=[[Btn(text=texts.GIFT_BTN, web_app=WebAppInfo(url=url))]])
-    return Kb(inline_keyboard=[[Btn(text=texts.GIFT_BTN, callback_data="gift")]])
+        url = f"{config.PANEL_URL}/gift" + (f"?demo={demo}" if demo else "")
+        return Kb(inline_keyboard=[[Btn(text=texts.GIFT_BOX_BTN, web_app=WebAppInfo(url=url))]])
+    return Kb(inline_keyboard=[[Btn(text=texts.GIFT_BOX_BTN, callback_data="gift")]])
 
 
 @router.message(Command("giftdemo"), PRIVATE, F.from_user.id.in_(config.ADMIN_IDS))
 async def cmd_giftdemo(msg: Message, bot: Bot):
     """Bot egasi uchun: quti xabari va mini ilova sinovda (tasodifiy sovg'a, hech narsa berilmaydi)."""
-    await send(bot, msg.chat.id, texts.GIFT_PM, gift_kb(demo=True))
+    await send(bot, msg.chat.id, texts.GIFT_PM, gift_kb(demo="1"))
 
 
 async def new_year_gift(bot: Bot) -> None:

@@ -458,3 +458,49 @@ def test_mini_app_login_and_menu_button():
         finally:
             config.PANEL_URL = old
     run(s)
+
+
+def test_gift_demo_to_a_chosen_user(monkeypatch):
+    """Paneldan sinov qutisi: xabar boradi, faqat o'sha odam ochadi, hisobiga va bazaga hech narsa tushmaydi."""
+    from urllib.parse import parse_qs, urlparse
+
+    from tests.test_gift import _init
+
+    async def s(c):
+        csrf = await login(c, OWNER)
+        hdr, url = {"X-CSRF": csrf}, f"/api/users/{USER}/gift-demo"
+        monkeypatch.setattr(config, "PANEL_URL", "http://x")
+        assert (await c.post(url, json={}, headers=hdr)).status == 400  # mini ilovasiz haqiqiy quti tugmasi ketmasin
+        assert not panel.BOT.sent
+        monkeypatch.setattr(config, "PANEL_URL", "https://p.example")
+        assert (await c.post("/api/users/999/gift-demo", json={}, headers=hdr)).status == 404
+        assert (await c.post(url, json={}, headers=hdr)).status == 200
+        (chat, _, kb), = panel.BOT.sent
+        demo = parse_qs(urlparse(kb.inline_keyboard[0][0].web_app.url).query)["demo"][0]
+        assert chat == USER
+        before, inv = await db.get_user(USER), len(await db.inventory(USER))
+
+        async def gift(uid, **kw):
+            return await c.post("/api/gift", json={"init": _init(uid), **kw})
+        j = await (await gift(USER, demo=demo)).json()
+        assert j["status"] == "ready" and "games" in j["year"]
+        for _ in range(5):
+            j = await (await gift(USER, demo=demo, open=True)).json()
+            assert j["status"] == "ok" and j["parts"]
+        assert (await gift(OTHER, demo=demo, open=True)).status == 403  # birovning havolasi
+        for bad in ("1", demo[:-2] + "00", panel.make_token("login", USER, 60), panel.make_token("giftdemo", USER, -1)):
+            assert (await gift(USER, demo=bad, open=True)).status == 403, bad
+        u = await db.get_user(USER)
+        assert (u.dollars, u.diamonds, len(await db.inventory(USER))) == (before.dollars, before.diamonds, inv)
+        async with db.Session() as ss:
+            assert await ss.get(db.Gift, USER) is None
+        assert len(panel.BOT.sent) == 1
+
+        async def gone(*a, **kw):
+            return None
+        monkeypatch.setattr(runner, "send", gone)
+        assert (await c.post(url, json={}, headers=hdr)).status == 400  # bloklagan
+        monkeypatch.undo()
+        c.session.cookie_jar.clear()
+        assert (await c.post(url, json={}, headers={"X-CSRF": await login(c, MOD)})).status == 403
+    run(s)

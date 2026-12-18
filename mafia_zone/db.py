@@ -848,6 +848,102 @@ async def gift_status(uid: int) -> tuple[str, str | None]:
         return ("ready" if await s.scalar(select(func.count()).select_from(GiftTicket)) else "wait"), None
 
 
+YEAR = 2026  # "2026-yil siz bilan": sovg'a qutisidan oldingi hikoya (panel /api/gift)
+YEAR_TTL = 600  # s: bir odamning hikoyasi va hammaning g'alabalari xotirada shuncha turadi
+MONTHS = ["yanvar", "fevral", "mart", "aprel", "may", "iyun", "iyul", "avgust", "sentyabr", "oktyabr", "noyabr", "dekabr"]
+_YEAR: dict[int, tuple[float, dict]] = {}
+_YEAR_WINS: list = [0.0, []]  # (vaqt, saralangan g'alabalar soni - shu yil o'ynaganlar)
+
+
+def _year_range() -> tuple[datetime, datetime]:
+    return (datetime(YEAR, 1, 1, tzinfo=timezone.utc) - TASHKENT, datetime(YEAR + 1, 1, 1, tzinfo=timezone.utc) - TASHKENT)
+
+
+def _year_games():
+    """Shu yil (Toshkent) tugagan o'yinlar; /testgame o'yinlari (bot-o'yinchili) sanalmaydi."""
+    from .runner import FAKE_BASE
+    a, b = _year_range()
+    fake = select(GamePlayer.game_id).where(GamePlayer.user_id >= FAKE_BASE)
+    return select(GameRow.id).where(GameRow.status == "finished", GameRow.finished_at >= a, GameRow.finished_at < b,
+                                    GameRow.id.not_in(fake))
+
+
+def _plain_name(uid: int, full: str) -> str:
+    return pro.name(uid, full).replace(emoji.USER, "")
+
+
+async def year_stats(uid: int) -> dict:
+    """Odamning shu yildagi raqamlari (hikoya slaydlari). O'ynamagan bo'lsa {"games": 0, ...}. Faqat o'qiydi."""
+    import bisect, time
+    from collections import Counter
+    from .runner import FAKE_BASE
+    hit = _YEAR.get(uid)
+    if hit and time.monotonic() - hit[0] < YEAR_TTL:
+        return hit[1]
+    yg = _year_games()
+    async with Session() as s:
+        u = await s.get(User, uid)
+        joined = ""
+        if u and u.created_at:
+            d = _aware(u.created_at) + TASHKENT
+            joined = f"{d.day}-{MONTHS[d.month - 1]}" if d.year == YEAR else ""
+        rows = (await s.execute(
+            select(GamePlayer.game_id, GamePlayer.chat_id, GamePlayer.role, GamePlayer.team, GamePlayer.alive,
+                   GamePlayer.won, GameRow.started_at, GameRow.finished_at, GameRow.state)
+            .join(GameRow, GameRow.id == GamePlayer.game_id)
+            .where(GamePlayer.user_id == uid, GamePlayer.game_id.in_(yg)))).all()
+        out = {"games": len(rows), "joined": joined}
+        if not rows:
+            _YEAR[uid] = (time.monotonic(), out)
+            return out
+        ids = [r.game_id for r in rows]
+        roles = Counter(r.role for r in rows)
+        teams = Counter(r.team for r in rows)
+        groups = Counter(r.chat_id for r in rows)
+        role, role_n = min(roles.items(), key=lambda kv: (-kv[1], kv[0]))
+        chat, group_n = min(groups.items(), key=lambda kv: (-kv[1], kv[0]))
+        g = await s.get(Group, chat)
+        days = sum(next((p.get("days", 0) for p in (r.state or {}).get("players", []) if p.get("uid") == uid), 0)
+                   for r in rows)
+        minutes = sum(max(0, (_aware(r.finished_at) - _aware(r.started_at)).total_seconds()) for r in rows) // 60
+        mate = (await s.execute(
+            select(GamePlayer.user_id, func.count(), User.full_name).join(User, User.telegram_id == GamePlayer.user_id)
+            .where(GamePlayer.game_id.in_(ids), GamePlayer.user_id != uid, GamePlayer.user_id < FAKE_BASE)
+            .group_by(GamePlayer.user_id, User.full_name).order_by(func.count().desc(), GamePlayer.user_id).limit(1))).first()
+        c = await s.get(Couple, uid)
+        pu = await s.get(User, c.partner_id) if c else None
+        a, b = _year_range()
+        sent = Counter()
+        for cur, n in (await s.execute(select(Transfer.currency, func.sum(Transfer.amount)).where(
+                Transfer.src == uid, Transfer.created_at >= a, Transfer.created_at < b).group_by(Transfer.currency))).all():
+            sent[cur] += n or 0
+        for cur, n in (await s.execute(select(Giveaway.currency, func.sum(Giveaway.per * (Giveaway.parts - Giveaway.left))).where(
+                Giveaway.sender_id == uid, Giveaway.created_at >= a, Giveaway.created_at < b).group_by(Giveaway.currency))).all():
+            sent[cur] += n or 0
+        if time.monotonic() - _YEAR_WINS[0] >= YEAR_TTL:
+            _YEAR_WINS[1] = sorted(w or 0 for (w,) in (await s.execute(
+                select(func.sum(case((GamePlayer.won, 1), else_=0))).where(
+                    GamePlayer.game_id.in_(yg), GamePlayer.user_id < FAKE_BASE).group_by(GamePlayer.user_id))).all())
+            _YEAR_WINS[0] = time.monotonic()
+    wins = sum(1 for r in rows if r.won)
+    allw = _YEAR_WINS[1]
+    pos = await place(uid)
+    out.update({
+        "wins": wins, "pct": round(100 * wins / len(rows)),
+        "better": round(100 * bisect.bisect_left(allw, wins) / len(allw)) if allw else 0,
+        "minutes": int(minutes), "role": role, "role_n": role_n, "roles": len(roles),
+        "teams": {k: teams.get(k, 0) for k in ("mafia", "town", "neutral")},
+        "alive": sum(1 for r in rows if r.alive), "days": days,
+        "group": pro.short(g.title).replace(emoji.USER, "") if g and g.title else "", "group_n": group_n,
+        "mate": _plain_name(mate[0], mate[2]) if mate else "", "mate_n": mate[1] if mate else 0,
+        "partner": _plain_name(pu.telegram_id, pu.full_name) if pu else "",
+        "place": pos[0] if pos else 0, "all_wins": u.wins if u else 0,
+        "sent_d": sent["dollars"], "sent_g": sent["diamonds"],
+    })
+    _YEAR[uid] = (time.monotonic(), out)
+    return out
+
+
 async def open_gift(uid: int) -> tuple[str, str | None, int]:
     """("ok", sovg'a, Toifa egasiga Pro o'rniga olmos) yoki ("taken"/"none"/"wait"/"late", sovg'a, 0).
     Holat o'zgarishi, chipta va sovg'a - bitta tranzaksiyada (ikki bosish bitta sovg'a)."""

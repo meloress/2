@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from sqlalchemy import delete
 
 from mafia_zone import config, db, handlers, pro, texts
+from mafia_zone.engine.roles import ROLES
 
 
 def test_gift_counts_keep_the_shares():
@@ -27,6 +28,7 @@ def test_new_year_gift_flow(monkeypatch):
             await db.upsert_user(u, f"g{u}", None)
         await db.grant_title(uids[0], "Test Owner")  # cheksiz Pro: Pro chiptasi o'rniga olmos
         blocked = uids[-1]
+        await asyncio.sleep(0.05)  # Windows soati ~16 ms qadamda: oxirgi userlar vaqti GIFT_AT ga teng chiqib qolmasin
         monkeypatch.setattr(config, "GIFT_AT", db.now())
         monkeypatch.setattr(config, "GIFT_PRIZES", {"d300": 10, "g5": 5, "prot": 2, "role": 1, "pro2": 2})
         sent = []
@@ -118,8 +120,10 @@ def test_gift_mini_app(monkeypatch):
                 assert f"gift/orn-{name}.webp" in files, name
             # kartadagi ikonka: har bir rol tanlovi va har bir buyum emojisi o'z rasmiga ega
             pic = dict(re.findall(r'"(\S+)": "(\w+)"', src.split("const PIC = ")[1].split("\n")[0]))
-            for k in config.ROLE_PICKS:
+            for k in ROLES:  # hikoyadagi sevimli rol ham
                 assert f"gift/p-r_{k}.webp" in files, k
+            for t in ("mafia", "town", "neutral"):
+                assert f"gift/p-t_{t}.webp" in files, t
             for prize in set(config.GIFT_PRIZES) - {"role"}:
                 for e, _ in panel._gift_view(prize)["parts"]:
                     e = e.replace("\ufe0f", "")
@@ -130,7 +134,9 @@ def test_gift_mini_app(monkeypatch):
             assert (await c.post("/api/gift", json={"init": "user=1&hash=x"})).status == 403
             api = lambda uid, **kw: c.post("/api/gift", json={"init": _init(uid), **kw})  # noqa: E731
             assert (await (await api(b)).json())["status"] == "none"
-            assert (await (await api(a)).json())["status"] == "ready"
+            j = await (await api(a)).json()
+            assert j["status"] == "ready" and "games" in j["year"]  # hikoya: "2026-yil siz bilan"
+            assert "year" not in await (await api(b)).json()
             j = await (await api(a, open=True)).json()
             assert j["status"] == "ok" and j["prize"] == "prot"
             assert j["parts"] == [["🛡", "Qalqon"], ["🌿", "Verbena"], ["📄", "Hujjat"]]
@@ -144,3 +150,67 @@ def test_gift_mini_app(monkeypatch):
             assert await s.scalar(db.select(db.func.count()).select_from(db.GiftTicket)
                                   .where(db.GiftTicket.user_id.is_(None))) == 2
     asyncio.run(go())
+
+
+def test_year_stats():
+    """"2026-yil siz bilan": shu yil tugagan haqiqiy o'yinlar; /testgame va o'tgan yil sanalmaydi."""
+    from datetime import datetime, timezone
+    from sqlalchemy import update
+    from mafia_zone.runner import FAKE_BASE
+
+    async def go():
+        await db.init()
+        db._YEAR.clear(); db._YEAR_WINS[0] = 0
+        me, mate, other, chat = 8810001, 8810002, 8810003, -8810001
+        for u in (me, mate, other):
+            await db.upsert_user(u, f"y{u}", None)
+        async with db.Session.begin() as s:
+            s.add(db.Group(chat_id=chat, title="Yil \u2063Guruhi"))
+            await s.execute(update(db.User).where(db.User.telegram_id == me)
+                            .values(created_at=datetime(2026, 11, 11, 20, tzinfo=timezone.utc)))  # Toshkentda 12-noyabr
+        await db.make_couple(me, mate)
+
+        async def game(players, when=None):
+            st = {"players": [{"uid": u, "days": 2} for u, *_ in players]}
+            gid = await db.create_game(chat, st)
+            await db.finish_game(gid, chat, "finished", "town", players)
+            if when:
+                async with db.Session.begin() as s:
+                    await s.execute(update(db.GameRow).where(db.GameRow.id == gid).values(finished_at=when))
+        await game([(me, "don", "mafia", True, True), (mate, "tinch", "town", False, False)])
+        await game([(me, "don", "mafia", False, False), (mate, "tinch", "town", True, True), (other, "doktor", "town", True, True)])
+        await game([(me, "tinch", "town", False, False), (mate, "don", "mafia", True, True)])
+        await game([(me, "komissar", "town", True, True), (FAKE_BASE + 1, "don", "mafia", False, False)])  # /testgame
+        await game([(me, "komissar", "town", True, True), (other, "don", "mafia", False, False)],
+                   when=datetime(2025, 12, 31, 18, tzinfo=timezone.utc))  # Toshkentda 2025-yil
+        y = await db.year_stats(me)
+        assert (y["games"], y["wins"], y["pct"]) == (3, 1, 33)
+        assert (y["role"], y["role_n"], y["roles"]) == ("don", 2, 2)
+        assert y["teams"] == {"mafia": 2, "town": 1, "neutral": 0}
+        assert (y["alive"], y["days"], y["group_n"]) == (1, 6, 3)
+        assert y["mate"] == f"y{mate}" and y["mate_n"] == 3 and y["partner"] == f"y{mate}"
+        assert y["group"] == "Yil Guruhi" and y["joined"] == "12-noyabr"
+        assert not any("\u2063" in v for v in y.values() if isinstance(v, str))
+        assert (await db.year_stats(other))["games"] == 1
+        await db.upsert_user(8810009, "yangi", None)
+        assert (await db.year_stats(8810009))["games"] == 0
+    asyncio.run(go())
+
+
+def test_no_module_name_defined_twice():
+    """GIFT_BTN ikki marta yozilib, «Olmos yuborish» tugmasi «Qutini ochish» bo'lib qolgandi (2026-12-18)."""
+    import ast
+    from collections import Counter
+    from pathlib import Path
+
+    from mafia_zone import texts
+    for f in Path(texts.__file__).parent.rglob("*.py"):
+        names = Counter()
+        for n in ast.parse(f.read_text(encoding="utf-8")).body:
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                names[n.name] += 1
+            elif isinstance(n, ast.Assign):
+                names.update(x.id for t in n.targets for x in ast.walk(t)
+                             if isinstance(x, ast.Name) and isinstance(x.ctx, ast.Store))
+        assert not [k for k, c in names.items() if c > 1], f.name
+    assert texts.GIFT_BTN == "💎 Olmos yuborish" and texts.GIFT_BOX_BTN == "🎁 Qutini ochish"

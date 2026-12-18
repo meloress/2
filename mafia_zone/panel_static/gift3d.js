@@ -102,7 +102,7 @@ export async function mount(host, { reduce = false, asset = (f) => f } = {}) {
   function frame() {
     if (!alive) return;
     raf = requestAnimationFrame(frame);
-    if (document.hidden) return;
+    if (document.hidden || document.body.classList.contains("story-on")) return; // hikoya paytida quti ko'rinmaydi: GPU bo'sh turadi
     const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
     const k = 1 - Math.pow(0.0015, dt); // silliq yaqinlashish
     st.glow += (st.glowT - st.glow) * k; st.lift += (st.liftT - st.lift) * k * 1.4; st.tilt += (st.tiltT - st.tilt) * k;

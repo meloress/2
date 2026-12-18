@@ -252,10 +252,56 @@ def test_qotil_immune_to_mafia():
     assert g.get(2).alive and not g.get(3).alive
 
 
-def test_advokat_and_doc_disguise():
+def test_advokat_defends_from_hanging():
+    """Advokat (2026-12-18, egasining talabi): istalgan odamni dordan oqlab oladi, rolini yashirmaydi; kim qutqargani aniq aytiladi."""
+    from mafia_zone import texts
+    for confirm in (False, True):
+        g = mk("don", "advokat", "komissar", "qorovul", *["tinch"] * 5)
+        g.confirm = confirm
+        assert set(g.targets(2, "defend")) == set(range(1, 10))  # hamma chiqadi, faqat mafiya emas
+        ev = night(g, (2, "defend", 1), (3, "check", 1), (4, "guard", 5))
+        assert [e.data["result"] for e in ev if e.kind == "checked"] == ["don"]  # Komissar haqiqiy rolni ko'radi
+        g = Game.from_dict(json.loads(json.dumps(g.to_dict())))
+        s = g.get(2).score
+        ev = vote(g, (3, 1), (5, 1), (6, 1))
+        if confirm:
+            for u in (3, 5, 6):
+                g.cast_confirm(u, True)
+            ev = g.resolve_confirm()
+        assert g.get(1).alive and g.get(2).score == s + 3 - 1 + 1  # qutqardi, ovoz bermadi, kun omon qoldi
+        pub, priv = texts.morning(g, ev)
+        line = next(t for t in pub if "dordan" in t)
+        assert texts.role("advokat") in line and texts.role("qorovul") not in line
+        assert [u for u, t in priv if "qutqardingiz" in t] == [2]
+        assert 1 not in g.targets(2, "defend") and 2 in g.targets(2, "defend")  # ketma-ket 2 tun bir odam - yo'q
+        night(g)
+        vote(g, (3, 1), (5, 1), (6, 1))
+        if confirm:
+            g.cast_confirm(3, True)
+            g.resolve_confirm()
+        assert not g.get(1).alive  # himoya bir kunlik
+
+
+def test_rope_save_names_the_right_saver():
+    from mafia_zone import texts
+    q, a = texts.role("qorovul"), texts.role("advokat")
+    for acts, who in (([(4, "guard", 5)], {q}), ([(2, "defend", 5)], {a}), ([(4, "guard", 5), (2, "defend", 5)], {q, a}),
+                      ([(2, "defend", 5), (6, "steal", 2)], {a})):  # Aferist o'g'irlasa ham - Advokatning himoyasi
+        g = mk("don", "advokat", "komissar", "qorovul", "tinch", "aferist", *["tinch"] * 4)
+        night(g, *acts)
+        line = next(t for t in texts.morning(g, vote(g, (1, 5), (3, 5)))[0] if "dordan" in t)
+        assert g.get(5).alive and {r for r in (q, a) if r in line} == who, acts
+    g = mk("don", "advokat", "qorovul", *["tinch"] * 5)
+    night(g, (3, "guard", 4))
+    d = g.to_dict()
+    del d["guards"]
+    g = Game.from_dict({**d, "guarded": 4})  # yangilanishdan oldin saqlangan o'yin
+    line = texts.morning(g, vote(g, (1, 4), (2, 4)))[0][0]
+    assert g.get(4).alive and q in line and a not in line
+
+
+def test_doc_disguise():
     g = mk("don", "advokat", "komissar", "tinch", "tinch", "tinch", "tinch", p1={"doc": 1})
-    ev = night(g, (2, "disguise", 2), (3, "check", 2))
-    assert [e.data["result"] for e in ev if e.kind == "checked"] == ["tinch"]  # niqob: Tinch aholi
     ev = night(g, (3, "check", 1))
     assert [e.data["result"] for e in ev if e.kind == "checked"] == ["tinch"] and "item_used" in kinds(ev)
     ev = night(g, (3, "check", 1))
@@ -488,7 +534,7 @@ def test_qorovul_saves_after_confirm():
         ev = g.resolve_confirm()
         assert g.get(4).alive and ("guard_saved" in kinds(ev)) == saved and ("spared" in kinds(ev)) != saved
         if saved:
-            assert next(e for e in ev if e.kind == "guard_saved").data == {"yes": 3, "no": 0}
+            assert next(e for e in ev if e.kind == "guard_saved").data == {"yes": 3, "no": 0, "by": [[3, "guard"]]}
 
 
 def test_tulki_takes_first_voter():
@@ -745,12 +791,11 @@ def test_score_penalties():
 
 
 def test_score_fair_rules():
-    """Qorovul dordan qutqarsa +3, Advokat niqobi Komissarni aldasa +2, osilmagan dushmanga ovoz +1,
+    """Qorovul dordan qutqarsa +3, osilmagan dushmanga ovoz +1,
     ovoz bermaslik -1; ball teng bo'lsa ko'p kun yashagan yuqorida."""
     from mafia_zone import texts
     g = mk("don", "advokat", "qorovul", "komissar", "tinch", "tinch", "tinch", "tinch")
-    night(g, (2, "disguise", 1), (3, "guard", 5), (4, "check", 1))
-    assert g.get(2).score == 2  # niqob Komissarni aldadi
+    night(g, (2, "defend", 1), (3, "guard", 5), (4, "check", 1))
     s = {p.uid: p.score for p in g.players}
     vote(g, (1, 5), (2, 5), (4, 5), (6, 5), (7, 1), (8, 1))  # 5 osilishi kerak edi - Qorovul qutqardi
     d = {p.uid: p.score - s[p.uid] - 1 for p in g.players}  # -1: kun omon qoldi
@@ -771,11 +816,11 @@ def _results(ev):
 def test_night_results_for_every_actor():
     g = mk("don", "doktor", "komissar", "kezuvchi", "daydi", "qotil", "tinch", "tinch", "tinch", "advokat")
     ev = night(g, (1, "mafia_kill", 7), (2, "heal", 7), (3, "shoot", 8), (4, "block", 9), (5, "visit", 9),
-               (6, "kill", 3), (10, "disguise", 1))
+               (6, "kill", 3), (10, "defend", 1))
     r = _results(ev)
     assert r[(2, "heal")] is True and g.get(7).alive  # doktor qutqardi
     assert r[(3, "shoot")] is True and r[(6, "kill")] is True  # komissar tinchni otdi, qotil komissarni
-    assert r[(4, "block")] is True and r[(10, "disguise")] is True and r[(5, "visit")] is False
+    assert r[(4, "block")] is True and r[(10, "defend")] is True and r[(5, "visit")] is False
     from mafia_zone import texts
     _, priv = texts.morning(g, ev)
     to = {}
@@ -1388,16 +1433,12 @@ def test_daydi_told_about_failed_attack_and_qorovul_about_save():
     assert any(u == 2 and "qutqardingiz" in t for u, t in priv)
 
 
-def test_immune_target_told_and_advokat_told_disguise_worked():
+def test_immune_target_told():
     from mafia_zone import texts
     g = mk("don", "komissar", "sehrgar", *["tinch"] * 10)
     g.submit(1, "mafia_kill", 3), g.submit(2, "shoot", 3)
     _, priv = texts.morning(g, g.resolve_night())
     assert sum(1 for u, t in priv if u == 3 and t == texts.IMMUNE_YOU) == 1  # bir marta, ikki hujum bo'lsa ham
-    g = mk("don", "advokat", "komissar", "tinch", "tinch", "tinch", "tinch")
-    g.submit(2, "disguise", 1), g.submit(3, "check", 1)
-    _, priv = texts.morning(g, g.resolve_night())
-    assert any(u == 2 and "Niqob" in t and "ishladi" in t for u, t in priv)
 
 
 def test_konchi_tunnel_collapse_and_iron_shield(monkeypatch):

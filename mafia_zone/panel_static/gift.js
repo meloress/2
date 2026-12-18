@@ -5,7 +5,7 @@
   const $ = (id) => document.getElementById(id);
   const REDUCE = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const INIT = new URLSearchParams(location.hash.slice(1)).get("tgWebAppData") || "";
-  const DEMO = new URLSearchParams(location.search).get("demo") === "1";
+  const DEMO = new URLSearchParams(location.search).get("demo") || ""; // "1" (egasi) yoki paneldan yuborilgan imzoli token
   let USER = {};
   try { USER = JSON.parse(new URLSearchParams(INIT).get("user") || "{}"); } catch (e) { /* bo'sh */ }
   const SRC = document.currentScript && document.currentScript.src;
@@ -256,11 +256,15 @@
   function letters(el, text) { // har harf alohida span: CSS harfma-harf chiqaradi va to'lqin qiladi
     el.textContent = "";
     el.setAttribute("aria-label", text);
-    [...text].forEach((c, i) => {
+    const chars = window.Intl && Intl.Segmenter ? [...new Intl.Segmenter().segment(text)].map((g) => g.segment) : [...text];
+    let word = null; // so'z bitta bo'lak: qator so'z o'rtasida bo'linmasin
+    chars.forEach((c, i) => {
       const s = document.createElement("span");
       s.className = "ch"; s.textContent = c; s.setAttribute("aria-hidden", "true");
       s.style.setProperty("--i", i);
-      el.append(s);
+      if (c === " ") { word = null; el.append(s); return; }
+      if (!word) { word = document.createElement("span"); word.className = "w"; el.append(word); }
+      word.append(s);
     });
   }
   const TEASE = ["Sizga sovg'a qutisi keldi!", "Ichida nima bor ekan?", "Balki 2027 dollar?", "Yoki Pro obuna?", "Omadingizni sinab ko'ring!"];
@@ -278,12 +282,12 @@
   setTimeout(nextTease, REDUCE ? 0 : 1600);
   const teaseId = setInterval(nextTease, 3400);
 
-  function countUp(el, to, ms) {
-    if (REDUCE) { el.textContent = to; return; }
+  function countUp(el, to, ms, f = String) {
+    if (REDUCE) { el.textContent = f(to); return; }
     const t0 = performance.now();
     const step = (t) => {
       const k = Math.min(1, (t - t0) / ms);
-      el.textContent = Math.round(to * (1 - Math.pow(1 - k, 3)));
+      el.textContent = f(Math.round(to * (1 - Math.pow(1 - k, 3))));
       if (k < 1) requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
@@ -355,7 +359,7 @@
     [[0.25, { spread: 26, startVelocity: 55 }], [0.2, { spread: 60 }], [0.35, { spread: 100, decay: 0.91, scalar: 0.8 }],
       [0.1, { spread: 120, startVelocity: 25, decay: 0.92, scalar: 1.2 }], [0.1, { spread: 120, startVelocity: 45 }]]
       .forEach(([k, o]) => burst(cx, cy, Object.assign({ particleCount: Math.floor(count * k), colors }, o)));
-    say(j.status === "taken" ? "Bu qutini avval ochgansiz" : "Sovg'a hisobingizga tushdi!");
+    say(DEMO ? "Sinov: sovg'a hisobga tushmaydi" : j.status === "taken" ? "Bu qutini avval ochgansiz" : "Sovg'a hisobingizga tushdi!");
     await sleep(420);
     app.classList.add("done");
     $("greet").classList.add("won");
@@ -384,8 +388,109 @@
     }, 6000);
   }
 
-  function apply(j) {
+  // ---------- "2026-yil siz bilan": quti oldidan shaxsiy hikoya (raqamlar: /api/gift -> year) ----------
+  const fmt = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, "\u00A0");
+  function slides(y) {
+    const S = [];
+    S.push({ pic: "gift/orn-star.webp", lead: `${(USER.first_name || "Do'stim").slice(0, 24)},`, text: "2026-yil siz uchun qanday o'tdi?", sub: "Keling, eslaymiz…" });
+    if (!y.games) {
+      S.push({ lead: "Siz hali birorta o'yin o'ynamadingiz.", text: "2027-yilda shaharda kutamiz!" });
+    } else {
+      if (y.joined) S.push({ pic: "gift/p-kun.webp", lead: "Siz Admiral Mafia'ga", text: y.joined, sub: "kuni qo'shildingiz" });
+      const time = y.minutes >= 60 ? `${fmt(Math.round(y.minutes / 60))} soat` : y.minutes ? `${y.minutes} daqiqa` : "";
+      S.push({ pic: "gift/p-tun.webp", lead: "2026-yilda siz", num: y.games, unit: "ta o'yin", sub: "o'ynadingiz", dim: time && `Shaharda jami ${time} o'tkazdingiz` });
+      if (y.wins) S.push({ pic: "gift/p-win.webp", lead: "Shundan", num: y.wins, unit: "tasida", sub: `g'alaba qozondingiz — ${y.pct}%`,
+        dim: y.better >= 10 ? `Bu o'yinchilarning ${y.better}% idan yaxshi natija!` : "" });
+      S.push({ pic: `gift/p-r_${y.role}.webp`, round: true, lead: "Sizning rolingiz", text: y.role_name, sub: `${y.role_n} marta`,
+        dim: y.roles > 1 ? `Jami ${y.roles} xil rolda o'ynadingiz` : "" });
+      S.push({ lead: "Siz qaysi tarafdasiz?", teams: y.teams });
+      if (y.alive) S.push({ pic: "gift/p-shield.webp", num: y.alive, unit: "marta", sub: "o'yin oxirigacha tirik qoldingiz", dim: y.days ? `O'yinlarda jami ${fmt(y.days)} kun omon qoldingiz` : "" });
+      if (y.group) S.push({ pic: "gift/p-t_town.webp", lead: "Sevimli guruhingiz", name: y.group, sub: `${y.group_n} o'yin` });
+      if (y.mate) S.push({ pic: "gift/orn-red.webp", lead: "Eng ko'p birga o'ynagan sherigingiz", name: y.mate, sub: `${y.mate_n} o'yin` });
+      if (y.partner) S.push({ pic: "gift/orn-heart.webp", lead: "Parangiz", name: y.partner });
+      if (y.place) S.push({ pic: "gift/p-crown.webp", lead: "Umumiy reytingda", num: y.place, unit: "-o'rin", sub: y.rank ? `Unvoningiz: ${y.rank}` : "" });
+      if (y.sent_d || y.sent_g) S.push({ pic: `gift/p-${y.sent_d ? "money" : "gem"}.webp`, lead: "Do'stlaringizga", num: y.sent_d || y.sent_g,
+        unit: y.sent_d ? "dollar" : "olmos", sub: "sovg'a qildingiz", dim: y.sent_d && y.sent_g ? `va ${fmt(y.sent_g)}` : "", dimPic: "gift/p-gem.webp" });
+    }
+    S.push({ last: true, pic: "gift/box.webp", lead: "2026-yilda biz bilan bo'lganingiz uchun rahmat!", text: "Endi esa — sizning sovg'angiz…" });
+    return S;
+  }
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+  function teamBars(t) { // ustunlar o'sib chiqadi: botning jamoa rasmlari (emojies/)
+    const max = Math.max(1, t.mafia, t.town, t.neutral), row = el("div", "teams");
+    [["mafia", "Mafiya", "#C21F45"], ["town", "Tinch aholi", "#3FB98F"], ["neutral", "Neytral", "#9B6BFF"]].forEach(([k, name, c], i) => {
+      const col = el("div", "team"), n = el("b", "", "0"), img = el("img");
+      col.style.setProperty("--c", c); col.style.setProperty("--h", (t[k] / max).toFixed(3)); col.style.setProperty("--d", `${0.5 + i * 0.25}s`);
+      img.src = asset(`gift/p-t_${k}.webp`); img.alt = "";
+      col.append(n, el("i"), img, el("span", "", name));
+      row.append(col);
+      setTimeout(() => countUp(n, t[k], 1100), 600 + i * 250);
+    });
+    return row;
+  }
+  const icon = (src, cls) => { const im = el("img", cls); im.src = asset(src); im.alt = ""; return im; };
+  function renderSlide(s) {
+    const box = $("slide");
+    box.textContent = "";
+    let d = 0;
+    const put = (n, gap = 0.22) => { n.style.setProperty("--d", `${d.toFixed(2)}s`); d += gap; box.append(n); return n; };
+    if (s.pic) { const im = put(el("img", "s-pic" + (s.round ? " round" : "")), 0.35); im.src = asset(s.pic); im.alt = ""; }
+    if (s.lead) put(el("p", "s-lead", s.lead));
+    if (s.num != null) {
+      const h = put(el("p", "s-hero num"), 0.45), n = el("span", "", "0");
+      h.append(n);
+      if (s.unit) h.append(el("span", "unit" + (s.unit[0] === "-" ? " tight" : ""), s.unit));
+      setTimeout(() => countUp(n, s.num, s.num > 30 ? 1400 : 900, fmt), d * 1000);
+    }
+    if (s.text) letters(put(el("p", "s-hero"), 0.6), s.text); // o'zimizning matn: harfma-harf
+    if (s.name) put(el("p", "s-hero", s.name), 0.4); // ism/guruh nomi: butunligicha (emoji, o'ngdan-chapga yozuv buzilmasin)
+    if (s.sub) put(el("p", "s-sub", s.sub));
+    if (s.dim) { const p = put(el("p", "s-sub dim", s.dim)); if (s.dimPic) p.append(icon(s.dimPic, "s-ico")); }
+    if (s.teams) put(teamBars(s.teams));
+    if (s.last) { const b = put(el("button", "btn gold s-go")); b.append(icon("gift/box.webp"), "Sovg'ani ochish"); }
+  }
+  function story(y) { // o'zi o'tmaydi (owner: to'liq o'qib chiqsin): o'ng tomon - keyingi, chap chetdan 30% - oldingi
+    return new Promise((done) => {
+      const S = slides(y), root = $("story"), bars = $("bars");
+      let i = 0, over = false, at = 0;
+      bars.textContent = "";
+      S.forEach((s) => { bars.append(el("i")); if (s.pic) new Image().src = asset(s.pic); }); // rasmlar oldindan: slayd ochilganda tayyor
+      if (y.teams) ["mafia", "town", "neutral"].forEach((k) => { new Image().src = asset(`gift/p-t_${k}.webp`); });
+      $("greet").textContent = ""; // ko'rinmay turgan harflar animatsiyasi to'xtasin (oxirida qayta yoziladi)
+      function go(k) {
+        if (over) return;
+        if (k >= S.length) { end(); return; }
+        i = Math.max(0, k);
+        [...bars.children].forEach((b, j) => { b.className = j < i ? "done" : ""; });
+        void bars.offsetWidth;
+        bars.children[i].className = "now";
+        renderSlide(S[i]);
+        impact("light");
+        at = performance.now();
+      }
+      function end() {
+        over = true;
+        store.set("gift-story", "1");
+        root.classList.add("out");
+        document.body.classList.remove("story-on");
+        setTimeout(() => { root.hidden = true; root.classList.remove("out"); }, 700);
+        if (!app.classList.contains("done")) letters($("greet"), "Yangi yil muborak!");
+        done();
+      }
+      root.onclick = (e) => {
+        if (e.target.closest("#skip")) { end(); return; }
+        if (performance.now() - at < 350) return; // tez ikki bosish slaydni o'qimasdan o'tkazib yubormasin
+        go(e.clientX < innerWidth * 0.3 ? i - 1 : i + 1);
+      };
+      document.body.classList.add("story-on");
+      root.hidden = false;
+      go(0);
+    });
+  }
+
+  async function apply(j) {
     bot = j.bot || bot;
+    if (j.year && (DEMO || j.status === "ready" || store.get("gift-story") !== "1")) await story(j.year);
     if (j.status === "ready") {
       state = "ready"; box.disabled = false; taps.hidden = false;
       say("Qutini ochish uchun 3 marta bosing");
@@ -409,7 +514,6 @@
     tapped++;
     [...taps.children].forEach((d, i) => d.classList.toggle("on", i < tapped));
     const rect = box.getBoundingClientRect(), cx = rect.left + rect.width / 2, cy = rect.top + rect.height * 0.4;
-    const st = $("stage"); st.classList.remove("hop"); void st.offsetWidth; st.classList.add("hop"); // qor odam sakraydi
     if (tapped < 3) {
       box.classList.remove("hit"); void box.offsetWidth;
       box.classList.add("hit", `t${tapped}`);

@@ -36,6 +36,7 @@ LOGIN_TTL = 5 * 60
 TZ = timezone(timedelta(hours=5))  # Toshkent
 RANK = {"viewer": 0, "moderator": 1, "owner": 2}
 MAX_AMOUNT = 10 ** 9
+GIFT_DEMO_TTL = 7 * 86400  # paneldan yuborilgan sinov qutisi shuncha ochiladi
 BOT: Bot | None = None
 
 
@@ -489,6 +490,22 @@ async def api_pro(req: web.Request) -> web.Response:
     if d.get("notify") is True and end:
         await _notify(uid, texts.pro_done(end, tier))
     return ok({"pro_until": iso(end)})
+
+
+async def api_gift_demo(req: web.Request) -> web.Response:
+    """🎁 Yangi yil qutisini sinov uchun yuborish: xabar va mini ilova haqiqiydek, sovg'a hisobga tushmaydi.
+    Havola imzolangan va faqat shu odamda ochiladi (api_gift: demo)."""
+    need(req, "owner")
+    uid = path_int(req, "uid")
+    if not await db.get_user(uid):
+        raise NotFound("Foydalanuvchi topilmadi")
+    if not BOT or not config.PANEL_URL.startswith("https://"):
+        raise Bad("Mini ilova ishlamaydi: panel manzili (https) sozlanmagan")
+    from .handlers import gift_kb
+    if await runner.send(BOT, uid, texts.GIFT_PM, gift_kb(make_token("giftdemo", uid, GIFT_DEMO_TTL))) is None:
+        raise Bad("Xabar yetib bormadi: foydalanuvchi botni bloklagan yoki hali /start bosmagan")
+    await audit(req, "gift_demo", uid)
+    return ok()
 
 
 async def api_nickname(req: web.Request) -> web.Response:
@@ -1082,27 +1099,38 @@ def _gift_view(prize: str | None, swap: int = 0) -> dict:
             "note": f"Sizda cheksiz Pro bor — {name} o'rniga" if swap else ""}
 
 
+async def _year(uid: int) -> dict:
+    """Hikoya slaydlari uchun: db.year_stats + rol nomi va unvon (emojisiz: sahifa o'z rasmini qo'yadi)."""
+    y = dict(await db.year_stats(uid))
+    if y.get("games"):
+        y["role_name"] = ROLES[y["role"]].name.split(" ", 1)[1]
+        y["rank"] = texts.rank(y.pop("all_wins")).split(" ", 1)[1]
+    return y
+
+
 async def api_gift(req: web.Request) -> web.Response:
     """Mini app: {init, open, demo}. Kim ekanini faqat Telegram imzosi (initData) aytadi.
     open bo'lmasa - holat; open - db.open_gift (bir marta, tranzaksiyada) + chatga 🎉 xabar.
-    demo - faqat bot egalariga: tasodifiy sovg'a, hech narsa yozilmaydi."""
+    demo - bot egalariga yoki paneldan sinov qutisi olgan odamga (imzoli token): tasodifiy sovg'a, hech narsa yozilmaydi."""
     data = await body(req)
     uid = tg_init_uid(str(data.get("init", ""))[:4096])
     if not uid:
         return web.json_response({"error": "Telegram orqali oching"}, status=403)
     base = {"bot": runner.BOT_USERNAME}
     if data.get("demo"):
-        if uid not in config.ADMIN_IDS:
+        token = read_token(str(data["demo"])[:512], "giftdemo")
+        if uid not in config.ADMIN_IDS and (not token or token[0] != uid):
             return web.json_response({"error": "Ruxsat yo'q"}, status=403)
         if not data.get("open"):
-            return ok({**base, "status": "ready"})
+            return ok({**base, "status": "ready", "year": await _year(uid)})
         prize = random.choices(list(config.GIFT_PRIZES), weights=list(config.GIFT_PRIZES.values()))[0]
         if prize == "role":
             prize = f"r_{random.choice(sorted(config.ROLE_PICKS))}"
         return ok({**base, "status": "ok", **_gift_view(prize)})
     if not data.get("open"):
         status, prize = await db.gift_status(uid)
-        return ok({**base, "status": status, **_gift_view(prize)})
+        year = {"year": await _year(uid)} if status in ("ready", "taken") else {}
+        return ok({**base, "status": status, **_gift_view(prize), **year})
     status, prize, swap = await db.open_gift(uid)
     if status == "ok" and BOT:
         runner.spawn(runner.send(BOT, uid, texts.gift_won(prize, swap), effect=runner.EFFECT_WIN))
@@ -1134,6 +1162,7 @@ def make_app() -> web.Application:
     r.add_post("/api/users/{uid}/ban", api_ban)
     r.add_post("/api/users/{uid}/pro", api_pro)
     r.add_post("/api/users/{uid}/nickname", api_nickname)
+    r.add_post("/api/users/{uid}/gift-demo", api_gift_demo)
     r.add_get("/api/games", api_games)
     r.add_get("/api/games/{chat}/players", api_game_players)
     r.add_post("/api/games/{chat}/stop", api_game_stop)

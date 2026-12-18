@@ -250,6 +250,7 @@ TEAM_DOT = {TOWN: "🔵", MAFIA: "🔴", NEUTRAL: "⚪️"}
 RULE = {  # rol kartasida tavsifdan keyin: tavsifda yozilmagan cheklovlar
     "kezuvchi": "Bir odamni ketma-ket 2 tun uxlata olmaysiz.",
     "qorovul": "Bir odamni ketma-ket 2 tun himoyalay olmaysiz.",
+    "advokat": "Bir mijozni ketma-ket 2 tun tanlay olmaysiz.",
     "aka": "Don bo'la olmaysiz.",
     "uka": "Don bo'la olmaysiz.",
 }
@@ -306,7 +307,7 @@ ROLE_PROMPT = {
     "ovchi": "🏹 Ovchi, bu tun kimni kuzatamiz?",
     "jurnalist": "👩‍💻 Jurnalist, bu tun kimdan intervyu olamiz?",
     "yollanma": "🕴 Yollanma qotil, buyurtma bor. Kim?",
-    "advokat": "👨‍💼 Advokat, qaysi mijozingizni bu tun himoya qilasiz?",
+    "advokat": "👨‍💼 Advokat, ertaga kimni dordan oqlab olasiz?",
     "aka": "🧔 Aka, ukangiz bilan bir nishonni tanlang — shundagina zarba o'tadi.",
     "uka": "👦 Uka, akangiz bilan bir nishonni tanlang — shundagina zarba o'tadi.",
     "qotil": "🔪 Qotil, pichoq o'tkir. Bu tun kimning navbati?",
@@ -334,7 +335,7 @@ ACT_FEED = {
     "qorovul": "{r} tungi xizmatda...",
     "jurnalist": "{r} intervyu olishga ketdi...",
     "yollanma": "{r} buyurtmani qabul qildi...",
-    "advokat": "{r} kimnidir himoya qilish uchun ketdi...",
+    "advokat": "{r} kimnidir himoya qilishga ketdi...",
     "aka": "{r} nishonni belgiladi...",
     "uka": "{r} nishonni belgiladi...",
     "qotil": "{r} navbatdagi qurbonini tanladi...",
@@ -373,8 +374,8 @@ RESULT = {  # (harakat, muvaffaqiyat) -> shaxsiy xabar; {t} - nishon
     ("heal", False): "💉 Siz {t}ni davoladingiz. Bu tun unga hech kim hujum qilmadi.",
     ("heal_died", False): "💉 Siz {t}ni davoladingiz, lekin uni 🔫 miltiq o'qidan qutqarib bo'lmadi.",
     ("guard", True): "🛡 {t} sizning himoyangizda: ertaga uni osib bo'lmaydi.",
+    ("defend", True): "👨‍💼 {t} endi sizning mijozingiz: ertaga uni osib bo'lmaydi.",
     ("block", True): "💤 {t}ga uyqu dori berdingiz.",
-    ("disguise", True): "🎭 {t}ni niqobladingiz: bu tun tekshiruvda u Tinch bo'lib ko'rinadi.",
     ("visit", False): "🍾 {t}ning uyi oldida tun tinch o'tdi — qotillik bo'lmadi.",
     ("pair", False): "👊 Sherigingiz boshqa nishonni tanladi — {t}ga hujum bo'lmadi.",
     ("blast", True): "💥 Siz {t}ni o'zingiz bilan olib ketdingiz!",
@@ -543,7 +544,6 @@ def morning(g: Game, ev: list[Event]) -> tuple[list[str], list[tuple[int, str]]]
     n = lambda uid: pm(g, uid)  # ismlar bosilsa Telegram profili ochiladi
     healed = {e.target for e in ev if e.kind == "result" and e.data["kind"] == "heal" and e.data["ok"]}
     immune: set[int] = set()  # hujum ta'sir qilmagan nishonlar (Sehrgar, Qotil) - o'ziga bir marta aytiladi
-    masks = {e.target: e.uid for e in ev if e.kind == "result" and e.data["kind"] == "disguise"}  # nishon -> Advokat
     w = lambda uid: who(g, uid)
     for e in ev:
         k = e.kind
@@ -613,10 +613,17 @@ def morning(g: Game, ev: list[Event]) -> tuple[list[str], list[tuple[int, str]]]
         elif k == "guard_saved":
             score = (f"📊 <b>Tasdiqlash natijalari:</b>\n{e.data['yes']} 👍 | {e.data['no']} 👎\n\n"
                      if "yes" in e.data else "")  # tasdiqdan keyin - osilgandagidek natija bilan
-            pub.append(score + f"👨‍🦳 Arqon tortilay deganda {role('qorovul')} yetib keldi va <b>{pm(g, e.target)}</b>ni "
-                       "dordan qutqarib qoldi!")
-            if q := g.by_role("qorovul"):  # Qorovulning o'ziga ham: himoyasi ishladi
-                priv.append((q.uid, f"👨‍🦳 Siz himoyalagan <b>{n(e.target)}</b>ni dordan qutqardingiz!"))
+            hero = f"<b>{pm(g, e.target)}</b>"
+            by = {kind for _, kind in e.data["by"]}  # kim qutqargani aniq aytiladi (egasining talabi 2026-12-18)
+            pub.append(score + (
+                f"🪢 Arqon tortilay deganda {role('qorovul')} va {role('advokat')} birga yetib kelib, {hero}ni dordan qutqarib qoldi!"
+                if len(by) == 2 else
+                f"👨‍💼 Arqon tortilay deganda {role('advokat')} yetib keldi va {hero}ni dordan qutqarib qoldi!"
+                if "defend" in by else
+                f"👨‍🦳 Arqon tortilay deganda {role('qorovul')} yetib keldi va {hero}ni dordan qutqarib qoldi!"))
+            priv += [(u, f"👨‍💼 Mijozingiz <b>{n(e.target)}</b>ni oqlab, dordan qutqardingiz!" if kind == "defend" else
+                      f"👨‍🦳 Siz himoyalagan <b>{n(e.target)}</b>ni dordan qutqardingiz!")
+                     for u, kind in e.data["by"]]  # himoyachining o'ziga ham
         elif k == "tulki":
             pub.append(f"🦊 {w(e.uid)} ayyorlik qildi: unga birinchi ovoz bergan {w(e.target)} ham u bilan ketdi!")
         elif k == "suitsid_won":
@@ -634,9 +641,6 @@ def morning(g: Game, ev: list[Event]) -> tuple[list[str], list[tuple[int, str]]]
             if [e.uid, e.target] not in g.hunt:  # Ovchiga - "💀 O'ldirish" tugmali alohida xabar (runner, hunt_pm)
                 priv.append((e.uid, text))
             priv.append((e.target, CHECKED_YOU))  # kim tekshirgani aytilmaydi
-            if e.target in masks and e.data["result"] == "tinch":  # Advokatga: niqob ishladi
-                priv.append((masks[e.target], f"🎭 Niqobingiz ishladi: kimdir <b>{n(e.target)}</b>ni tekshirdi "
-                                              "va u Tinch aholi bo'lib ko'rindi!"))
             if g.get(e.uid).role == "komissar":  # sherigi (Serjant yoki shu tun Komissar bo'lgan Serjant) ham biladi
                 priv += [(m.uid, f"🕵️‍♂️ Komissardan xabar: {text}") for m in g.teammates(e.uid) if m.alive]
         elif k == "interview":
@@ -1352,7 +1356,7 @@ GIFT_PM = ("🎄 <b>Yangi yil muborak!</b>\n\n"
            "🤵 <b>Admiral Mafia</b> sizga 🎁 <b>sovg'a qutisi</b> tayyorladi! Ichida dollar, olmos, himoya buyumlari "
            "yoki hatto 👑 <b>Pro</b> bo'lishi mumkin.\n\n"
            "⏳ Qutini <b>7-yanvar</b> oxirigacha oching.")
-GIFT_BTN = "🎁 Qutini ochish"
+GIFT_BOX_BTN = "🎁 Qutini ochish"
 GIFT_NAMES = {"d300": "💵 <b>300 dollar</b>", "d600": "💵 <b>600 dollar</b>", "d2027": "🎆 <b>2027 dollar</b>",
               "g1": "💎 <b>1 olmos</b>", "g3": "💎 <b>3 olmos</b>", "g5": "💎 <b>5 olmos</b>",
               "prot": "🛡 <b>Qalqon</b> + 🌿 <b>Verbena</b> + 📄 <b>Hujjat</b>",

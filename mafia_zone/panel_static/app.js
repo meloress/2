@@ -374,6 +374,7 @@
     leave_group: ["Guruhdan chiqdi", "G", "c-red"], economy: ["Iqtisod sozlamalari", "S", "c-gold"],
     cards: ["To'lov kartalari", "K", "c-gold"],
     admin_set: ["Admin roli berildi", "A", "c-blue"], admin_remove: ["Adminlikdan olindi", "A", "c-red"],
+    gift_demo: ["Sinov qutisi yuborildi", "Q", "c-gold"],
     broadcast: ["E'lon yuborildi", "E", "c-blue"], broadcast_cancel: ["E'lon to'xtatildi", "E", "c-red"],
   };
   function device(ua) {  // kirish jurnali: brauzer satri o'rniga qisqa nom
@@ -723,6 +724,20 @@
       proParts.push(clr);
     }
     parts.push(...proParts);
+
+    // ---- 🎁 Yangi yil qutisi (sinov) ----
+    if (can("owner")) {
+      const gift = h("button", { type: "button", class: "btn block", text: "🎁 Sinov qutisini yuborish" });
+      gift.addEventListener("click", async () => {
+        const c = await confirmBox({ title: "Sinov qutisi", text: `${u.name} ga botdan Yangi yil qutisi xabari boradi. Sovg'a hisobiga tushmaydi.`, ok: "Yuborish" });
+        if (!c.ok) return;
+        await busy(gift, async () => {
+          try { await api(`/api/users/${u.id}/gift-demo`, { method: "POST", json: {} }); toast("Sinov qutisi yuborildi"); } catch (e) { fail(e); }
+        });
+      });
+      parts.push(h("div", { class: "divider" }), h("h3", { text: "Yangi yil sovg'asi" }),
+        h("p", { class: "hint", text: "Xabar va quti haqiqiydek ochiladi, sovg'a faqat ko'rsatiladi. 7 kun ishlaydi, istagancha qayta ochsa bo'ladi." }), gift);
+    }
 
     if (can("moderator")) {
       const banBtn = h("button", { type: "button", class: `btn block ${u.banned ? "success" : "danger"}`, disabled: !!u.admin_role,

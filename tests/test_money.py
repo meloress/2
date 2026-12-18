@@ -610,6 +610,7 @@ def test_transfers_are_logged_with_giveaway_claims():
         assert await db.transfer(a, b, 300)
         assert await db.transfer(a, b, 2, "diamonds")
         assert not await db.transfer(a, b, 10_000)  # yetmadi - yozilmaydi
+        await asyncio.sleep(0.05)  # Windows soati ~16 ms qadamda: tarqatma vaqti o'tkazmanikiga teng bo'lib qolmasin
         gid = await db.create_giveaway(-1, b, 50, 2)
         await db.claim(gid, c)
         log_b = await db.user_transfers(b)
