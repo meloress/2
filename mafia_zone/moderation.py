@@ -443,6 +443,8 @@ async def auto(msg: Message, bot: Bot) -> bool:
         return False
     if msg.sender_chat or msg.new_chat_members or msg.left_chat_member:
         return False
+    if getattr(getattr(msg, "via_bot", None), "id", None) == bot.id:
+        return False  # botning taklif kartasi (inline): tugmasi va havolasi o'zimizniki, matni ham botdan
     origin = getattr(msg, "forward_origin", None)
     if getattr(getattr(origin, "sender_user", None), "id", None) == bot.id:
         return False  # botning o'z xabari forward qilingan (Donishmand eshitgani va h.k.): tugmasi bor, lekin reklama emas

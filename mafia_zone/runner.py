@@ -14,7 +14,7 @@ from aiogram.exceptions import (TelegramBadRequest, TelegramForbiddenError, Tele
 from aiogram.client.session.middlewares.base import BaseRequestMiddleware
 from aiogram.methods import EditMessageReplyMarkup, EditMessageText, SendAnimation, SendMessage
 from aiogram.types import (EphemeralMessageParameters, FSInputFile, InlineKeyboardButton as Btn, InlineKeyboardMarkup as Kb,
-                           ReplyParameters)
+                           ReplyParameters, SwitchInlineQueryChosenChat)
 
 from . import config, db, emoji, pro, texts
 from .engine.game import AFK_LIMIT, CONFIRM, DAY, FINISHED, NIGHT, SKIP, VOTING, Game, couple_pairs, random_pairs
@@ -28,6 +28,7 @@ PLAYING: dict[int, "Runner"] = {}  # uid -> Runner (lobby yoki o'yin)
 emoji.GROUP_OF = lambda chat_id: PLAYING[chat_id].chat_id if chat_id in PLAYING else chat_id
 NEXT: dict[int, set[int]] = defaultdict(set)  # chat_id -> /next obunachilari (ponytail: xotirada)
 BOT_USERNAME = ""
+INLINE = False  # @BotFather /setinline yoqilganmi (__main__ ishga tushganda so'raydi)
 
 # ---------- yuborish (Telegram cheklovlari) ----------
 _send_lock = asyncio.Lock()
@@ -279,6 +280,15 @@ def invite_url(uid: int) -> str:
     return f"https://t.me/share/url?url={quote(bot_link(f'ref{uid}'), safe='')}&text={quote(texts.INVITE_TEXT)}"
 
 
+def invite_btn(uid: int) -> Btn:
+    """Do'stni taklif qilish: inline rejimda - do'st/guruh tanlanadi va rasmli, tugmali karta boradi
+    (handlers.on_inline); rejim o'chiq bo'lsa Telegram bunday tugmani rad etadi - eski "ulashish" oynasi."""
+    if not INLINE:
+        return Btn(text=texts.INVITE_BTN, url=invite_url(uid))
+    return Btn(text=texts.INVITE_BTN, switch_inline_query_chosen_chat=SwitchInlineQueryChosenChat(
+        query="", allow_user_chats=True, allow_group_chats=True))
+
+
 def profile_kb(inv, uid: int | None = None) -> Kb:
     """Profil tugmalari: har buyum ON/OFF (3 tadan qatorda), PRO, hamyon, do'kon, do'st taklif qilish."""
     if uid is not None:
@@ -297,7 +307,7 @@ def profile_kb(inv, uid: int | None = None) -> Kb:
     if config.NEWS_URL:
         rows.append([Btn(text=texts.NEWS_BTN, url=config.NEWS_URL)])
     if uid is not None:
-        rows.append([Btn(text=texts.INVITE_BTN, url=invite_url(uid))])
+        rows.append([invite_btn(uid)])
     rows.append([back_btn()])
     return Kb(inline_keyboard=rows)  # yozuvlar qalin - BoldButtons (shaxsiy chatdagi hamma tugma)
 

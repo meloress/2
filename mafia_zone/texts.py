@@ -1089,7 +1089,20 @@ def nick_set(nick: str) -> str:
 
 INVITE_BTN = "🤝 Do'stni taklif qilish"
 BACK_BTN = "⬅️ Orqaga"
-INVITE_TEXT = "🎭 Admiral Mafia — Telegramdagi mafiya o'yini! Men bilan o'yna 👇"
+INVITE_TEXT = "🎭 Shahar uxlaydi, mafiya uyg'onadi. Admiral Mafia'da men bilan o'yna 👇"
+INVITE_PLAY, INVITE_ADD = "🎮 O'yinga kirish", "➕ Guruhga qo'shish"
+INVITE_TITLE, INVITE_ABOUT = "🎭 O'yinga chaqirish", "Bosing - rasmli taklif yuboriladi"
+
+
+def invite_card(uid: int, name: str) -> str:
+    """Do'stga boradigan taklif (rasm izohi). Inline xabar PremiumEmoji dan o'tmaydi - USER belgisi shu yerda olinadi."""
+    return (f"🎭 <b>{bold('Admiral Mafia')}</b>\n\n"
+            f"<b>{escape(pro.name(uid, name))}</b> sizni o'yinga chaqiryapti!\n\n"
+            "🌙 Shahar uxlaydi, mafiya uyg'onadi.\n"
+            "☀️ Tong otadi, bir kishi yo'q. Aybdor esa orangizda.\n\n"
+            "<blockquote>Kimdir yolg'on gapiryapti. Uni fosh qilasizmi yoki hammani o'zingiz aldaysizmi?</blockquote>\n"
+            f"<b>{len(ROLES)} xil rol, bepul, Telegramning o'zida.</b>\n"
+            "Rolingiz sizni kutyapti 👇").replace(USER_MARK, "")
 
 
 def profile(u, inv) -> str:

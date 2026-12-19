@@ -280,6 +280,11 @@ def test_auto_swear_and_ads():
                  forward_origin=NS(type="user", sender_user=NS(id=BOTID)))
         m.reply_markup = NS(inline_keyboard=[[NS(url="https://t.me/c/1/2")]])
         assert not await mod.auto(m, bot) and not m.deleted
+        # botning inline taklif kartasi (tugmali) - reklama emas; boshqa botniki - reklama
+        for via, ad in ((BOTID, False), (BOTID + 1, True)):
+            m = gmsg(bot, chat, OTHER, "🎭 Admiral Mafia")
+            m.via_bot, m.reply_markup = NS(id=via), NS(inline_keyboard=[[NS(url="https://t.me/AdmiralMafiabot?start=ref1")]])
+            assert await mod.auto(m, bot) is ad and bool(m.deleted) is ad
         # guruhning o'z nomidan (anonim admin) yozilgan xabar forwardi - reklama emas
         m = gmsg(bot, chat, OTHER, "e'lon", forward_origin=NS(type="chat", sender_chat=NS(id=chat)))
         assert not await mod.auto(m, bot) and not m.deleted

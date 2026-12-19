@@ -9,14 +9,14 @@ from pathlib import Path
 from aiogram import Bot, F, Router
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
 from aiogram.filters import Command, CommandObject, CommandStart
-from aiogram.types import CallbackQuery, ChatMemberUpdated, CopyTextButton, ErrorEvent, FSInputFile, LabeledPrice, PreCheckoutQuery, InlineKeyboardButton as Btn, InlineKeyboardMarkup as Kb, Message, WebAppInfo
+from aiogram.types import CallbackQuery, ChatMemberUpdated, CopyTextButton, ErrorEvent, FSInputFile, LabeledPrice, PreCheckoutQuery, InlineKeyboardButton as Btn, InlineKeyboardMarkup as Kb, InlineQuery, InlineQueryResultArticle, InlineQueryResultPhoto, InputTextMessageContent, Message, WebAppInfo
 
-from . import config, db, moderation, pro, texts, vidjet
+from . import config, db, moderation, pro, runner, texts, vidjet
 from .engine.game import CONFIRM, DAY, FINISHED, NIGHT, VOTING
 from .engine.roles import MAFIA, NEUTRAL, ROLES, TOWN
 from .engine.setup import CORE
 from .runner import (JOIN_CODE, NEXT, OFFERS, PLAYING, RUNNERS, Runner, _call, spawn, back_btn, pro_btn, bot_link, edit, eph, grid,
-                     invite_url, profile_kb, send, send_eph, MENU_FROM, menu_back)
+                     bold_kb, invite_btn, profile_kb, send, send_eph, MENU_FROM, menu_back)
 
 log = logging.getLogger(__name__)
 router = Router()
@@ -869,8 +869,29 @@ def start_kb(uid: int | None = None) -> Kb:
     rows += [[Btn(text="🎭 Rollar", callback_data="m:rules"), Btn(text="🛒 Do'kon", callback_data="m:shop")],
              [Btn(text="👤 Mening profilim", callback_data="m:profile")], [pro_btn()]]
     if uid is not None:
-        rows.append([Btn(text=texts.INVITE_BTN, url=invite_url(uid))])
+        rows.append([invite_btn(uid)])
     return Kb(inline_keyboard=rows)
+
+
+def invite_result(uid: int, name: str):
+    """Taklif kartasi: rasm (panel /static/invite.jpg) + matn + taklif havolali tugma; https manzil yo'q - rasmsiz."""
+    kb = bold_kb(Kb(inline_keyboard=[[Btn(text=texts.INVITE_PLAY, url=bot_link(f"ref{uid}"))],
+                                     [add_btn(texts.INVITE_ADD)]]))
+    card = dict(id="invite", title=texts.INVITE_TITLE, description=texts.INVITE_ABOUT, reply_markup=kb)
+    text = texts.invite_card(uid, name)
+    if config.PANEL_URL.startswith("https://"):
+        pic = f"{config.PANEL_URL}/static/invite.jpg"
+        return InlineQueryResultPhoto(photo_url=pic, thumbnail_url=pic, photo_width=1280, photo_height=720,
+                                      caption=text, parse_mode="HTML", **card)
+    return InlineQueryResultArticle(input_message_content=InputTextMessageContent(
+        message_text=text, parse_mode="HTML"), **card)
+
+
+@router.inline_query()
+async def on_inline(q: InlineQuery):
+    """@bot ... istalgan chatda: yozilgan matndan qat'i nazar bitta natija - do'stni taklif qilish kartasi."""
+    runner.INLINE = True  # so'rov keldi - demak rejim yoqilgan: tugma qayta ishga tushirmasdan ham yangisiga o'tadi
+    await q.answer([invite_result(q.from_user.id, q.from_user.full_name)], cache_time=60, is_personal=True)
 
 
 @router.callback_query(F.data.startswith("m:"))
