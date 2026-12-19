@@ -356,8 +356,11 @@ def period_start(period: str) -> datetime | None:
     return None
 
 
+TEAM_KEYS = ("town", "mafia", "neutral", "mode", "draw")  # mode: 💞 Para va ⚪⚫ Oq-Qora o'yinlari (tomonlar boshqa)
+
+
 def team_of(winner: str) -> str:
-    return {TOWN: "town", MAFIA: "mafia", "draw": "draw"}.get(winner, "neutral")
+    return {TOWN: "town", MAFIA: "mafia", "draw": "draw", "couple": "mode", "oq": "mode", "qora": "mode"}.get(winner, "neutral")
 
 
 async def api_dashboard(req: web.Request) -> web.Response:
@@ -374,7 +377,7 @@ async def api_dashboard(req: web.Request) -> web.Response:
         games[t.astimezone(TZ).date()] = games.get(t.astimezone(TZ).date(), 0) + 1
     for t in d.pop("chart_users"):
         users[t.astimezone(TZ).date()] = users.get(t.astimezone(TZ).date(), 0) + 1
-    teams = {"town": 0, "mafia": 0, "neutral": 0, "draw": 0}
+    teams = dict.fromkeys(TEAM_KEYS, 0)
     for w, n in d.pop("winners").items():
         teams[team_of(w)] += n
     entries, _ = await db.get_log(0, 6)
@@ -595,18 +598,59 @@ async def chat_info(chat_id: int) -> dict:
     return info
 
 
+RIGHTS_FILTER = {"bad": ("partial", "member"), "none": ("none",)}
+
+
 async def api_groups(req: web.Request) -> web.Response:
     q = req.query.get("q", "")[:64]
     sort = req.query.get("sort", "week")
     if sort not in ("week", "total", "new"):
         sort = "week"
-    page = page_arg(req)
-    rows, total = await db.groups_page(q, sort, page)
+    page, rights = page_arg(req), RIGHTS_FILTER.get(req.query.get("rights", ""))
+    if rights:  # huquq faqat Telegramda: hamma guruh tekshiriladi (chat_info 10 daqiqa eslab qoladi)
+        # ponytail: bir necha yuz guruhga yetadi; minglab bo'lsa - huquqni my_chat_member da bazaga yozish kerak
+        rows, _ = await db.groups_page(q, sort, 0, 10 ** 6)
+        gate = asyncio.Semaphore(10)
+
+        async def info_of(g):
+            async with gate:
+                return await chat_info(g["chat_id"])
+        infos = await asyncio.gather(*map(info_of, rows))
+        rows = [g for g, i in zip(rows, infos) if i["rights"] in rights]
+        total, rows = len(rows), rows[page * 20:(page + 1) * 20]
+    else:
+        rows, total = await db.groups_page(q, sort, page)
     infos = await asyncio.gather(*(chat_info(g["chat_id"]) for g in rows))
     live = {g["chat_id"] for g in live_games()}
     for g, info in zip(rows, infos):
         g.update(info, live=g["chat_id"] in live)
     return ok({"items": rows, "total": total, "page": page, "size": 20})
+
+
+async def api_group(req: web.Request) -> web.Response:
+    """Bitta guruh sahifasi. Havola TOP guruhlardagi bilan bir xil (handlers.check_group yangilab turadi)."""
+    from . import handlers
+    chat = path_int(req, "chat")
+    g = await db.group_page(chat)
+    if not g:
+        raise NotFound("Guruh topilmadi")
+    info = await chat_info(chat)
+    owner = None
+    if BOT and info["rights"] != "none":
+        await handlers.check_group(BOT, g)  # yopiq guruh havolasi g["invite"] ga
+        for m in await runner._call(BOT.get_chat_administrators, chat) or []:
+            if m.status == "creator":
+                owner = {"id": m.user.id, "name": m.user.full_name, "username": m.user.username,
+                         "known": await db.get_user(m.user.id) is not None}
+    username, invite = g.pop("username"), g.pop("invite")
+    teams = dict.fromkeys(TEAM_KEYS, 0)
+    for w, n in g.pop("winners").items():
+        teams[team_of(w)] += n
+    for r in g["recent"]:
+        r["team"] = team_of(r.pop("winner") or "")
+    place = next((r for r in await db.top_groups(None) if r["chat_id"] == chat), {})
+    return ok({**g, **info, "teams": teams, "owner": owner, "link": f"https://t.me/{username}" if username else invite,
+               "live": chat in runner.RUNNERS, "place": place.get("place"), "points": place.get("points", 0)})
 
 
 SETTING_RANGES = {k: (lo, hi) for k, (lo, hi, _) in config.TIMER_RANGES.items()}
@@ -1167,6 +1211,7 @@ def make_app() -> web.Application:
     r.add_get("/api/games/{chat}/players", api_game_players)
     r.add_post("/api/games/{chat}/stop", api_game_stop)
     r.add_get("/api/groups", api_groups)
+    r.add_get("/api/groups/{chat}", api_group)
     r.add_post("/api/groups/{chat}/settings", api_group_settings)
     r.add_post("/api/groups/{chat}/leave", api_group_leave)
     r.add_get("/api/economy", api_economy)

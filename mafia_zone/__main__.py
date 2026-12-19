@@ -6,7 +6,7 @@ from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.types import BotCommand, BotCommandScopeAllGroupChats, BotCommandScopeAllPrivateChats
 
-from . import config, db, emoji, moderation, panel, runner
+from . import backup, config, db, emoji, moderation, panel, runner
 from .handlers import new_year_gift, nudge_loop, pro_reminder, restore_giveaways, router, season_payouts
 
 
@@ -71,6 +71,7 @@ async def main() -> None:
     runner.spawn(season_payouts(bot))
     runner.spawn(new_year_gift(bot))
     runner.spawn(nudge_loop(bot))
+    runner.spawn(backup.backup_loop(bot))
     await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
 
 

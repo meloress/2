@@ -1808,6 +1808,24 @@ async def cmd_broadcast(msg: Message, bot: Bot, command: CommandObject):
     spawn(run())
 
 
+@router.message(Command("backup"), PRIVATE, OWNER)
+async def cmd_backup(msg: Message):
+    """Bot egasi: baza zaxirasi hozir (har kecha o'zi ham keladi - backup.backup_loop)."""
+    from . import backup
+    await msg.answer(texts.BACKUP_WAIT)
+
+    async def run():
+        try:
+            ok = await backup.send_backup(msg.bot, [msg.from_user.id])
+        except Exception:
+            log.exception("zaxira")
+            ok = False
+        if not ok:
+            await send(msg.bot, msg.chat.id, texts.BACKUP_FAIL)
+
+    spawn(run())
+
+
 @router.message(Command("ban", "unban"), PRIVATE, OWNER)
 async def cmd_ban(msg: Message, command: CommandObject):
     if not (command.args or "").strip().isdigit():

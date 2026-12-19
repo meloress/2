@@ -430,7 +430,7 @@
     const labels = rows.filter((_, i) => i % 3 === 0 || i === rows.length - 1).map((r) => h("span", { text: r.date }));
     return h("div", { class: "chart stack gap-8" }, svg, h("div", { class: "chart-x" }, labels));
   }
-  const TEAMS = [["town", "Tinch aholi", "#6EA8FF"], ["mafia", "Mafiya", "#FF6B6B"], ["neutral", "Neytrallar", "#B794FF"], ["draw", "Durang", "#4B5060"]];
+  const TEAMS = [["town", "Tinch aholi", "#6EA8FF"], ["mafia", "Mafiya", "#FF6B6B"], ["neutral", "Neytrallar", "#B794FF"], ["mode", "Para / Oq-Qora o'yini", "#4ADE98"], ["draw", "Durang", "#4B5060"]];
   function donut(teams, games) {
     const total = TEAMS.reduce((a, [k]) => a + (teams[k] || 0), 0);
     const d = h("div", { class: "donut" }, h("div", null, h("span", { class: "num", style: { fontSize: "24px" }, text: fmt(games) }), h("span", { class: "small muted", text: "o'yin" })));
@@ -459,7 +459,7 @@
   function gameCard(g) {
     const [label, cls, color] = PHASE[g.phase] || [g.phase, "c-gray", "#888"];
     const pct = g.total ? Math.round((g.alive / g.total) * 100) : 0;
-    return h("a", { class: "game-card", href: "#/games" },
+    return h("a", { class: "game-card", href: `#/games/${g.chat_id}` },
       h("div", { class: "between" }, h("b", { class: "ellipsis", text: g.title }), chip(label, cls)),
       h("div", { class: "stack gap-8", style: { gap: "6px" } },
         h("div", { class: "between small muted" }, h("span", { text: g.phase === "lobby" ? "Qo'shilganlar" : "Tirik" }),
@@ -1000,7 +1000,69 @@
   const RIGHTS = { full: ["To'liq admin", "c-green"], partial: ["Huquqlar yetarli emas", "c-gold"], member: ["Admin emas", "c-red"], none: ["Bot chiqarilgan", "c-gray"], unknown: ["Noma'lum", "c-gray"] };
   const SORTS = [["week", "Hafta o'yinlari"], ["total", "Jami o'yinlar"], ["new", "Yangi qo'shilgan"]];
 
-  function pageGames(root, { view }) {
+  const GTEAM = { town: ["Tinch aholi", "c-blue"], mafia: ["Mafiya", "c-red"], neutral: ["Neytral", "c-violet"], mode: ["Para / Oq-Qora", "c-green"], draw: ["Durang", "c-gray"] };
+  const RFILTER = [["", "Hammasi"], ["bad", "Huquqi yetarli emas"], ["none", "Bot chiqarilgan"]];
+
+  function leaveButton(g, cls, after) {
+    const leave = h("button", { type: "button", class: `btn ${cls} danger-soft`, text: "Botni chiqarish" });
+    leave.addEventListener("click", async () => {
+      const c = await confirmBox({ title: "Botni guruhdan chiqarish", text: `Bot «${g.title}» guruhidan chiqadi${g.live ? ", ketayotgan o'yin to'xtatiladi" : ""}. Qaytarish uchun guruh adminlari botni qayta qo'shishi kerak.`, ok: "Chiqarish", danger: true });
+      if (!c.ok) return;
+      busy(leave, async () => { try { await api(`/api/groups/${g.chat_id}/leave`, { method: "POST", json: {} }); toast("Bot guruhdan chiqdi"); after(); } catch (e) { fail(e); } });
+    });
+    return leave;
+  }
+
+  function pageGroup(root, { view, seg: parts }) {
+    const body = h("div", { class: "stack" }, h("section", { class: "card" }, skel(6, 36)));
+    root.append(h("a", { href: "#/games", class: "inline small" }, icon("left", 16), "Guruhlar ro'yxatiga"), body);
+    const person = (id, name, known = true) => (known ? h("a", { href: `#/users/${id}`, class: "ellipsis", text: name || String(id) }) : h("span", { text: name || String(id) }));
+    async function load() {
+      let g;
+      try { g = await api(`/api/groups/${parts[1]}`); } catch (e) { if (alive(view)) clear(body).append(errorCard(e, load)); return; }
+      if (!alive(view)) return;
+      const [rl, rc] = RIGHTS[g.rights] || RIGHTS.unknown;
+      const link = /^https:\/\/t\.me\//.test(g.link || "") ? g.link : "";
+      clear(body).append(
+        h("div", { class: "page-head" },
+          h("div", { class: "stack gap-8" }, h("h1", { text: g.title || "(nomsiz)" }),
+            h("div", { class: "inline" }, chip(rl, rc), g.live ? chip("O'yin ketyapti", "c-blue") : null,
+              h("span", { class: "small muted mono", text: String(g.chat_id) })),
+            h("div", { class: "small muted" }, "Egasi: ", g.owner ? person(g.owner.id, g.owner.name, g.owner.known) : "noma'lum",
+              ` · bot qo'shilgan: ${fmtDate(g.created_at)}`)),
+          h("div", { class: "inline" },
+            link ? h("a", { class: "btn", href: link, target: "_blank", rel: "noopener noreferrer" }, icon("link", 16), "Guruhni ochish") : null,
+            h("button", { type: "button", class: "btn", text: can("owner") ? "Sozlamalar" : "Sozlamalarni ko'rish", onClick: () => groupSettings(g, load) }),
+            can("owner") && g.rights !== "none" ? leaveButton(g, "", load) : null)),
+        h("div", { class: "kpis" },
+          kpi("A'zolar", fmt(g.members), `${fmt(g.players)} kishi o'ynagan`, null),
+          kpi("O'yinlar (7 kun)", fmt(g.week), `30 kunda ${fmt(g.month)}`, null),
+          kpi("Jami o'yinlar", fmt(g.total), g.avg_minutes ? `o'rtacha ${g.avg_minutes} daqiqa` : "tugagan o'yinlar", null),
+          kpi("TOP guruhlarda", g.place ? `${fmt(g.place)}-o'rin` : "—", `${fmt(g.points)} ball · ${fmt(g.gems)} olmos donat`, null)),
+        h("div", { class: "row", style: { alignItems: "flex-start" } },
+          h("section", { class: "card f2" }, h("h2", { text: "Eng zo'r o'yinchilar" }),
+            g.top.length ? h("div", { class: "table-wrap" }, h("table", { class: "t" },
+              h("thead", null, h("tr", null, h("th", { text: "#" }), h("th", { text: "O'yinchi" }), h("th", { class: "right", text: "G'alaba" }), h("th", { class: "right", text: "O'yin" }), h("th", { class: "right", text: "Foiz" }))),
+              h("tbody", null, g.top.map((p, i) => h("tr", null, h("td", { class: "num muted", text: String(i + 1) }), h("td", null, h("div", { class: "ellipsis", style: { maxWidth: "min(38vw, 320px)" } }, person(p.id, p.name))),
+                h("td", { class: "right num", text: fmt(p.wins) }), h("td", { class: "right num", text: fmt(p.games) }),
+                h("td", { class: "right num muted", text: `${Math.round((p.wins / p.games) * 100)}%` })))))) : empty("Hali tugagan o'yin yo'q.")),
+          h("section", { class: "card f1" }, h("h2", { text: "Kim ko'p yutadi" }), donut(g.teams, g.total))),
+        h("div", { class: "row", style: { alignItems: "flex-start" } },
+          h("section", { class: "card f2" }, h("h2", { text: "Oxirgi o'yinlar" }),
+            g.recent.length ? h("div", { class: "stack gap-8" }, g.recent.map((r) => h("div", { class: "between" },
+              h("div", { class: "stack", style: { gap: "2px", minWidth: "0" } }, h("span", { text: `${fmt(r.players)} o'yinchi${r.minutes === null ? "" : ` · ${r.minutes} daqiqa`}` }),
+                h("span", { class: "small muted", text: ago(r.at) })), chip(...GTEAM[r.team])))) : empty("Hali o'yin bo'lmagan.")),
+          h("section", { class: "card f1" }, h("h2", { text: "Donatlar" }),
+            g.donors.length ? h("div", { class: "stack gap-8" }, g.donors.map((p) => h("div", { class: "between" },
+              h("div", { class: "stack", style: { gap: "2px", minWidth: "0" } }, person(p.id, p.name), h("span", { class: "small muted", text: `oxirgisi ${ago(p.at)}` })),
+              chip(`${fmt(p.gems)} 💎`, "c-blue")))) : empty("Hali donat qilinmagan."))));
+    }
+    load();
+  }
+
+  function pageGames(root, ctx) {
+    if (/^-?\d{1,19}$/.test(ctx.seg[1] || "")) { pageGroup(root, ctx); return; }
+    const { view } = ctx;
     const liveCard = h("section", { class: "card" }, h("h2", { text: "Jonli o'yinlar" }), skel(4, 36));
     const groupCard = h("section", { class: "card" });
     root.append(head("O'yinlar va guruhlar", "Jonli o'yinlarni kuzatish va to'xtatish, guruh sozlamalari"), liveCard, groupCard);
@@ -1029,7 +1091,7 @@
             acts.append(rolesBtn, stopBtn);
           }
           return h("tr", null,
-            h("td", { class: "wide" }, h("b", { text: g.title }), h("div", { class: "small muted mono", text: String(g.chat_id) })),
+            h("td", { class: "wide" }, h("a", { href: `#/games/${g.chat_id}` }, h("b", { text: g.title })), h("div", { class: "small muted mono", text: String(g.chat_id) })),
             h("td", { "data-label": "Holat" }, chip(pl, pc)),
             h("td", { class: "num", "data-label": "Kun", text: g.phase === "lobby" ? "—" : String(g.day) }),
             h("td", { class: "num", "data-label": "Tirik / Jami", text: g.phase === "lobby" ? `${g.total} qo'shildi` : `${g.alive} / ${g.total}` }),
@@ -1054,24 +1116,27 @@
       ], { wide: true });
     }
 
-    const gs = { q: "", sort: "week", page: 0 };
+    const gs = { q: "", sort: "week", rights: "", page: 0 };
     const gq = h("input", { class: "input", type: "search", id: "gq", placeholder: "Guruh nomi yoki ID", maxlength: 64, autocomplete: "off" });
     const sortSel = h("select", { class: "input", id: "gsort" }, SORTS.map(([v, t]) => h("option", { value: v, text: t })));
+    const rightSel = h("select", { class: "input", id: "grights" }, RFILTER.map(([v, t]) => h("option", { value: v, text: t })));
     const gBody = h("div", null, skel(5, 36));
-    clear(groupCard).append(h("div", { class: "between", style: { alignItems: "flex-end" } }, h("h2", { text: "Guruhlar" }),
+    clear(groupCard).append(h("div", { class: "stack gap-8" }, h("h2", { text: "Guruhlar" }),
       h("div", { class: "inline", style: { alignItems: "flex-end" } },
         h("div", { class: "field", style: { flex: "1 1 220px" } }, h("label", { for: "gq", text: "Qidirish" }), gq),
+        h("div", { class: "field" }, h("label", { for: "grights", text: "Bot huquqi" }), rightSel),
         h("div", { class: "field" }, h("label", { for: "gsort", text: "Saralash" }), sortSel))), gBody);
     let gt;
     gq.addEventListener("input", () => { clearTimeout(gt); gt = setTimeout(() => { gs.q = gq.value.trim(); gs.page = 0; loadGroups(); }, 300); });
     sortSel.addEventListener("change", () => { gs.sort = sortSel.value; gs.page = 0; loadGroups(); });
+    rightSel.addEventListener("change", () => { gs.rights = rightSel.value; gs.page = 0; clear(gBody).append(skel(5, 36)); loadGroups(); });
     let greq = 0;
     async function loadGroups() {
       const my = ++greq;
       let d;
-      try { d = await api(`/api/groups?q=${encodeURIComponent(gs.q)}&sort=${gs.sort}&page=${gs.page}`); } catch (e) { if (alive(view)) clear(gBody).append(errorCard(e, loadGroups)); return; }
+      try { d = await api(`/api/groups?q=${encodeURIComponent(gs.q)}&sort=${gs.sort}&rights=${gs.rights}&page=${gs.page}`); } catch (e) { if (alive(view)) clear(gBody).append(errorCard(e, loadGroups)); return; }
       if (!alive(view) || my !== greq) return;
-      if (!d.items.length) { clear(gBody).append(empty(gs.q ? "Hech narsa topilmadi." : "Bot hali hech qaysi guruhga qo'shilmagan.")); return; }
+      if (!d.items.length) { clear(gBody).append(empty(gs.q || gs.rights ? "Hech narsa topilmadi." : "Bot hali hech qaysi guruhga qo'shilmagan.")); return; }
       clear(gBody).append(h("div", { class: "table-wrap" }, h("table", { class: "t cards" },
         h("thead", null, h("tr", null, h("th", { text: "#" }), h("th", { text: "Guruh" }), h("th", { class: "right", text: "A'zolar" }), h("th", { class: "right", text: "Hafta" }),
           h("th", { class: "right", text: "Jami" }), h("th", { text: "Bot huquqi" }), h("th", { text: "" }))),
@@ -1080,18 +1145,10 @@
           const acts = h("td", { class: "acts wide" });
           const setBtn = h("button", { type: "button", class: "btn sm", text: can("owner") ? "Sozlamalar" : "Ko'rish", onClick: () => groupSettings(g, loadGroups) });
           acts.append(setBtn);
-          if (can("owner") && g.rights !== "none") {
-            const leave = h("button", { type: "button", class: "btn sm danger-soft", text: "Botni chiqarish" });
-            leave.addEventListener("click", async () => {
-              const c = await confirmBox({ title: "Botni guruhdan chiqarish", text: `Bot «${g.title}» guruhidan chiqadi${g.live ? ", ketayotgan o'yin to'xtatiladi" : ""}. Qaytarish uchun guruh adminlari botni qayta qo'shishi kerak.`, ok: "Chiqarish", danger: true });
-              if (!c.ok) return;
-              busy(leave, async () => { try { await api(`/api/groups/${g.chat_id}/leave`, { method: "POST", json: {} }); toast("Bot guruhdan chiqdi"); loadGroups(); } catch (e) { fail(e); } });
-            });
-            acts.append(leave);
-          }
+          if (can("owner") && g.rights !== "none") acts.append(leaveButton(g, "sm", loadGroups));
           return h("tr", null,
             h("td", { class: "num muted", "data-label": "#", text: String(d.page * d.size + i + 1) }),
-            h("td", { class: "wide" }, h("div", { class: "inline" }, h("b", { text: g.title || "(nomsiz)" }), g.live ? chip("O'yin ketyapti", "c-blue") : null),
+            h("td", { class: "wide" }, h("div", { class: "inline" }, h("a", { href: `#/games/${g.chat_id}` }, h("b", { text: g.title || "(nomsiz)" })), g.live ? chip("O'yin ketyapti", "c-blue") : null),
               h("div", { class: "small muted mono", text: String(g.chat_id) })),
             h("td", { class: "right num", "data-label": "A'zolar", text: fmt(g.members) }),
             h("td", { class: "right num", "data-label": "Hafta", text: fmt(g.week) }),

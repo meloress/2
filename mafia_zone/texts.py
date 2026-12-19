@@ -810,6 +810,19 @@ GIVEAWAY_EARLY = "🤖 Juda tez bosdingiz - bu avtomatik bosishga o'xshaydi. Bu 
 # ---------- para ----------
 COUPLE_HOW = "❌ Reply qilib yoki /couple @username yozing."
 COUPLE_LOCKED = "💍 Siz parani uzolmaysiz! Bu juftlik abadiy 😏"
+BACKUP_FAIL = ("⚠️ <b>Baza zaxirasi olinmadi</b>\n\nBot har 10 daqiqada qayta urinadi. "
+               "Ertagacha ham kelmasa, loglarni tekshirish kerak.")
+BACKUP_WAIT = "🗄 Zaxira tayyorlanmoqda..."
+
+
+def backup(t, count: dict[str, int], size: int) -> str:
+    n = lambda k: f"{count.get(k, 0):,}".replace(",", " ")
+    return (f"🗄 <b>Baza zaxirasi</b> · {t:%d.%m.%Y %H:%M}\n\n"
+            f"Foydalanuvchilar: {n('users')}\nGuruhlar: {n('groups')}\nO'yinlar: {n('games')}\n"
+            f"Hajmi: {size / 1024 / 1024:.1f} MB\n\n"
+            "Bu fayldan butun bazani tiklab bo'ladi. Ichida hamma foydalanuvchi ma'lumoti bor, hech kimga yubormang.")
+
+
 NUDGE = "🎮 Anchadan beri o'yin bo'lmadi!\n\nYangi o'yinni boshlash uchun /game bosing"
 AS_CHANNEL = "❌ Guruhda kanal nomidan yozib bo'lmaydi — o'z profilingizdan yozing."
 COUPLE_NOT_FOUND = "❌ Bu foydalanuvchi topilmadi. U avval botga /start yozgan bo'lishi kerak yoki reply qiling."

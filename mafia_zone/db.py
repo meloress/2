@@ -1440,6 +1440,8 @@ def _apply(key: str, value) -> None:
         config.ORDERS_CHAT = int(value) if value else None
     elif key == "gif_ids":  # Kun/Tun GIF'lari Telegramga bir marta yuklanadi (runner.send_gif)
         config.GIF_IDS.update({str(k): str(v) for k, v in value.items()})
+    elif key == "backup_day":
+        config.BACKUP_DAY = str(value)
     elif key == "nudge":  # eslatma holati; setdefault: saqlash paytida kelgan xabar sanog'i eski qiymat bilan bosilmasin
         for k, v in value.items():
             config.NUDGE.setdefault(int(k), [float(v[0]), int(v[1])])
@@ -1634,6 +1636,45 @@ async def groups_page(q: str, sort: str, page: int, size: int = 20) -> tuple[lis
     return [{"chat_id": g.chat_id, "title": g.title, "total": int(t or 0), "week": int(wv or 0),
              "created_at": _aware(g.created_at).isoformat(),
              "settings": {**config.DEFAULT_SETTINGS, **(g.settings or {})}} for g, t, wv in rows], total
+
+
+async def group_page(chat_id: int) -> dict | None:
+    """Paneldagi bitta guruh sahifasi: o'yinlar, g'alabalar ulushi, top o'yinchilar, donatlar."""
+    from .runner import FAKE_BASE
+    async with Session() as s:
+        g = await s.get(Group, chat_id)
+        if not g:
+            return None
+        fin = (GameRow.chat_id == chat_id, GameRow.status == "finished")
+        rows = (await s.execute(select(GameRow.id, GameRow.winner, GameRow.started_at, GameRow.finished_at)
+                                .where(*fin).order_by(GameRow.id.desc()))).all()
+        sizes = dict((await s.execute(select(GamePlayer.game_id, func.count())
+                                      .where(GamePlayer.game_id.in_([r.id for r in rows[:10]]))
+                                      .group_by(GamePlayer.game_id))).all())
+        players = await s.scalar(select(func.count(func.distinct(GamePlayer.user_id)))
+                                 .where(GamePlayer.chat_id == chat_id, GamePlayer.user_id < FAKE_BASE))
+        gems = await s.scalar(select(func.sum(Donation.gems)).where(Donation.chat_id == chat_id))
+        donors = (await s.execute(select(Donation.user_id, User.full_name, func.sum(Donation.gems).label("g"),
+                                         func.max(Donation.created_at))
+                                  .outerjoin(User, User.telegram_id == Donation.user_id)
+                                  .where(Donation.chat_id == chat_id).group_by(Donation.user_id, User.full_name)
+                                  .order_by(func.sum(Donation.gems).desc(), Donation.user_id).limit(10))).all()
+    winners: dict[str, int] = {}
+    for r in rows:
+        winners[r.winner or ""] = winners.get(r.winner or "", 0) + 1
+    mins = lambda r: round((_aware(r.finished_at) - _aware(r.started_at)).total_seconds() / 60) if r.finished_at else None
+    long = [m for r in rows if (m := mins(r)) is not None]
+    week, month = now() - timedelta(days=7), now() - timedelta(days=30)
+    return {"chat_id": chat_id, "title": g.title, "username": g.username, "invite": g.invite,
+            "created_at": _aware(g.created_at).isoformat(),
+            "settings": {**config.DEFAULT_SETTINGS, **(g.settings or {})},
+            "total": len(rows), "week": sum(_aware(r.started_at) >= week for r in rows),
+            "month": sum(_aware(r.started_at) >= month for r in rows), "winners": winners, "players": int(players or 0),
+            "avg_minutes": round(sum(long) / len(long)) if long else 0, "gems": int(gems or 0),
+            "top": [{"id": u, "name": n, "wins": int(w), "games": int(gm)} for u, n, w, gm in await top(chat_id)],
+            "donors": [{"id": u, "name": n or str(u), "gems": int(x), "at": _aware(at).isoformat()} for u, n, x, at in donors],
+            "recent": [{"id": r.id, "winner": r.winner, "at": _aware(r.started_at).isoformat(), "minutes": mins(r),
+                        "players": sizes.get(r.id, 0)} for r in rows[:10]]}
 
 
 async def group_ids() -> list[int]:

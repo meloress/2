@@ -304,7 +304,7 @@ def test_dashboard_games_groups():
         csrf = await login(c, OWNER)
         await db.group_settings(-100777, "Test guruh")
         d = await (await c.get("/api/dashboard", params={"period": "7"})).json()
-        assert len(d["chart"]) == 14 and d["users"] >= 5 and set(d["teams"]) == {"town", "mafia", "neutral", "draw"}
+        assert len(d["chart"]) == 14 and d["users"] >= 5 and set(d["teams"]) == {"town", "mafia", "neutral", "mode", "draw"}
         assert (await c.get("/api/dashboard", params={"period": "bogus"})).status == 200
         assert (await (await c.get("/api/games")).json())["items"] == []
         assert (await c.post("/api/games/-1/stop", json={}, headers={"X-CSRF": csrf})).status == 404
@@ -321,6 +321,45 @@ def test_dashboard_games_groups():
         assert (await c.post("/api/groups/-5/settings", json={}, headers={"X-CSRF": csrf})).status == 404
         assert (await c.post("/api/groups/-100777/leave", json={}, headers={"X-CSRF": csrf})).status == 200
         assert (await c.get("/api/nope")).status == 404
+    run(s)
+
+
+def test_group_page_and_rights_filter():
+    async def s(c):
+        await login(c, VIEWER)
+        chat, full, gone = -100881, -100882, -100883
+        for g in (chat, full, gone):
+            await db.group_settings(g, f"Sahifa {g}")
+        for i, (win, status) in enumerate([("town", "finished"), ("town", "finished"), ("qotil", "finished"), (None, "aborted"), ("oq", "finished")]):
+            gid = await db.create_game(chat, {})
+            await db.finish_game(gid, chat, status, win, [(USER, "don", "mafia", True, i == 2), (OTHER, "tinch", "town", True, True),
+                                                          (runner.FAKE_BASE + 1, "tinch", "town", True, True)])
+        await db.change_balance(USER, "diamonds", 9)
+        await db.donate(USER, chat, 4)
+        await db.donate(USER, chat, 5)
+
+        async def member(chat_id, uid):
+            if chat_id == gone:
+                return SimpleNamespace(status="kicked")
+            return SimpleNamespace(status="administrator", can_delete_messages=True, can_restrict_members=True,
+                                   can_pin_messages=chat_id != chat, can_invite_users=False)
+
+        async def admins(chat_id):
+            return [SimpleNamespace(status="creator", user=SimpleNamespace(id=USER, full_name="Ali", username=None))]
+        panel.BOT.get_chat_member, panel.BOT.get_chat_administrators = member, admins
+        g = await (await c.get(f"/api/groups/{chat}")).json()
+        assert (g["total"], g["week"], g["players"], g["gems"]) == (4, 4, 2, 9)
+        assert g["teams"] == {"town": 2, "mafia": 0, "neutral": 1, "mode": 1, "draw": 0}
+        assert [(p["id"], p["wins"], p["games"]) for p in g["top"]] == [(OTHER, 4, 4), (USER, 1, 4)]
+        assert [(p["id"], p["gems"]) for p in g["donors"]] == [(USER, 9)]
+        assert [r["team"] for r in g["recent"]] == ["mode", "neutral", "town", "town"] and g["recent"][0]["players"] == 3
+        assert g["owner"]["id"] == USER and g["owner"]["known"] and g["rights"] == "partial" and g["place"]
+        assert (await c.get("/api/groups/-100999")).status == 404
+        assert (await c.get("/api/groups/abc")).status == 404
+        ids = lambda d: {x["chat_id"] for x in d["items"]} & {chat, full, gone}
+        for rights, want in (("bad", {chat}), ("none", {gone}), ("", {chat, full, gone}), ("x", {chat, full, gone})):
+            d = await (await c.get("/api/groups", params={"q": "Sahifa", "rights": rights})).json()
+            assert ids(d) == want and d["total"] == len(want)
     run(s)
 
 

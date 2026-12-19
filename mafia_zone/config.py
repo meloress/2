@@ -48,6 +48,8 @@ GIFT_PRIZES = {"d300": 500, "d600": 225, "d2027": 10, "g1": 225, "g3": 90, "g5":
 # yarim tungacha; keyingisi yana shuncha vaqtdan keyin va oradan kamida shuncha odam xabari o'tsa
 NUDGE_GAP, NUDGE_FROM, NUDGE_MSGS = 7200, 7, 20
 NUDGE: dict[int, list] = {}  # guruh -> [oxirgi eslatma vaqti, undan keyingi xabarlar soni]; settings "nudge" da saqlanadi
+BACKUP_HOUR = 5  # 🗄 baza zaxirasi har kuni shu soatda (Toshkent) egasining shaxsiy chatiga (backup.py)
+BACKUP_DAY = ""  # oxirgi yetib borgan zaxira kuni; settings "backup_day"
 SEASON_PRIZES = [10, 5, 3]  # oylik reyting: 1-, 2-, 3-o'ringa olmos (oy tugagach db.pay_season)
 # /leave faqat Pro uchun (cheksiz, bepul). Oddiy o'yinchida bepul chiqish 0: o'yin paytida guruhdan chiqib
 # ketsa darhol jarima. -1000 da o'yinga kirolmaydi
