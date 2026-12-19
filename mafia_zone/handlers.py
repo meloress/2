@@ -81,6 +81,47 @@ async def drop_commands(handler, msg: Message, data):
 
 
 GROUP_TYPES = ("group", "supergroup")
+RIGHTS_GAP = 10  # huquqlar ro'yxati guruhda shu soniyada ko'pi bilan 1 marta
+_RIGHTS_OK: set[int] = set()  # botda hamma kerakli huquq bor guruhlar (o'zgarsa on_bot_member yangilaydi)
+_RIGHTS_MSG: dict[int, tuple[int, float]] = {}  # guruh -> (☑️/✅ ro'yxat xabari, vaqti): huquq berilganda o'zi yangilanadi
+ALWAYS_CMDS = {"stop", "leave", "cheklar"}  # huquqsiz ham: ketayotgan o'yinni to'xtatish/chiqish, egasining cheklar guruhi
+
+
+async def show_rights(bot: Bot, chat: int, rights: dict[str, bool], hello: bool = False) -> None:
+    """Huquqlar ro'yxati guruhga (avvalgisi o'chiriladi)."""
+    mid, at = _RIGHTS_MSG.get(chat, (0, -RIGHTS_GAP))
+    if not hello and time.monotonic() - at < RIGHTS_GAP:
+        return
+    _RIGHTS_MSG[chat] = (mid, time.monotonic())  # yuborilguncha ikkinchisi chiqmasin
+    if mid:
+        await _call(bot.delete_message, chat, mid)
+    m = await send(bot, chat, texts.bot_added(rights, hello), ready_kb(rights))
+    if all(rights.values()):
+        _RIGHTS_MSG.pop(chat, None)
+    else:
+        _RIGHTS_MSG[chat] = (getattr(m, "message_id", 0), time.monotonic())
+
+
+async def need_rights(handler, msg: Message, data):
+    """Bot admin qilinmaguncha va texts.BOT_RIGHTS hammasi berilmaguncha guruhda hech bir buyruq ishlamaydi
+    (egasining talabi 2026-12-20). Faqat botning o'z buyruqlari (Command filtri topgani) tekshiriladi."""
+    cmd, chat = data.get("command"), msg.chat
+    if not cmd or chat.type not in GROUP_TYPES or chat.id in _RIGHTS_OK or cmd.command.lower() in ALWAYS_CMDS:
+        return await handler(msg, data)
+    bot: Bot = data["bot"]
+    m = await _call(bot.get_chat_member, chat.id, bot.id)
+    rights = bot_rights(m)
+    if m is None or all(rights.values()):  # None - Telegram javob bermadi: buyruqni to'smaymiz
+        if m:
+            _RIGHTS_OK.add(chat.id)
+        return await handler(msg, data)
+    await _call(msg.delete)
+    if not (cmd.command == "start" and cmd.args):  # "/start true" - guruhga qo'shganda Telegram o'zi yozadi, salom baribir chiqadi
+        await show_rights(bot, chat.id, rights)
+
+
+router.message.middleware(need_rights)
+moderation.router.message.middleware(need_rights)
 
 
 async def alert(cq: CallbackQuery, text: str) -> None:
@@ -139,9 +180,6 @@ async def cmd_game(msg: Message, bot: Bot, command: CommandObject | None = None)
         if not r.game and r.couple == couple and r.teams == teams:  # ro'yxat hali ochiq: pastga qayta chiqariladi
             return await r.repost_lobby()
         return await answer_me(msg, texts.GAME_EXISTS if r.game else texts.OTHER_LOBBY)
-    me = await bot.get_chat_member(msg.chat.id, bot.id)
-    if me.status != "administrator":
-        await msg.answer(texts.NOT_ADMIN_WARN)
     settings = await db.group_settings(msg.chat.id, msg.chat.title or "", msg.chat.username or "")
     if msg.chat.id in RUNNERS:  # await paytida boshqasi ochgan bo'lishi mumkin
         return
@@ -818,9 +856,7 @@ async def cmd_start(msg: Message, bot: Bot, command: CommandObject):
 def start_kb(uid: int | None = None) -> Kb:
     if uid is not None:
         MENU_FROM[uid] = "home"
-    # admin=...: guruhga qo'shishda kerakli huquqlar so'raladi (xabar o'chirish, cheklash, pin)
-    add = bot_link() + "?startgroup=true&admin=delete_messages+restrict_members+pin_messages"
-    rows = [[Btn(text="🎮 O'yinni guruhingizga qo'shing", url=add)],
+    rows = [[add_btn("🎮 O'yinni guruhingizga qo'shing")],
             [Btn(text="🏆 Reyting", callback_data="m:top")]]
     # guruh topolmaganlar uchun: qo'lda tanlangan guruhlar (config.FEATURED_GROUPS), bosilsa guruh ochiladi
     rows += [[Btn(text=name, url=url)] for name, url in config.FEATURED_GROUPS]
@@ -1149,8 +1185,7 @@ def tier_kb(tier: int) -> Kb:
 
 
 def title_kb() -> Kb:
-    add = bot_link() + "?startgroup=true&admin=delete_messages+restrict_members+pin_messages"
-    return Kb(inline_keyboard=[[Btn(text=texts.TITLE_ADD_BTN, url=add)],
+    return Kb(inline_keyboard=[[add_btn(texts.TITLE_ADD_BTN)],
                                [Btn(text=texts.TITLE_CHECK_BTN, callback_data="pt:check")],
                                [Btn(text=texts.BACK_BTN, callback_data="m:pro")]])
 
@@ -1775,6 +1810,11 @@ def bot_rights(m) -> dict[str, bool]:
     return {k: adm and bool(getattr(m, k, False)) for k in texts.BOT_RIGHTS}
 
 
+def add_btn(text: str) -> Btn:
+    """Botni guruhga qo'shish; admin=...: kerakli huquqlar darhol so'raladi (xabar o'chirish, cheklash, pin)."""
+    return Btn(text=text, url=bot_link() + "?startgroup=true&admin=delete_messages+restrict_members+pin_messages")
+
+
 def ready_kb(rights: dict[str, bool]) -> Kb | None:
     return None if all(rights.values()) else Kb(inline_keyboard=[[Btn(text=texts.READY_BTN, callback_data="ready")]])
 
@@ -1785,13 +1825,24 @@ async def on_bot_member(upd: ChatMemberUpdated, bot: Bot):
     new, old = upd.new_chat_member.status, upd.old_chat_member.status
     await db.set_bot_ok(upd.chat.id, new == "administrator")  # admin emas/chiqarildi - TOP guruhlarda chiqmaydi
     _LINK_AT.pop(upd.chat.id, None)
+    chat, rights = upd.chat.id, bot_rights(upd.new_chat_member)
+    (_RIGHTS_OK.add if all(rights.values()) else _RIGHTS_OK.discard)(chat)
     if new in ("left", "kicked"):
-        if r := RUNNERS.get(upd.chat.id):
+        _RIGHTS_MSG.pop(chat, None)
+        if r := RUNNERS.get(chat):
             await r.abort()
+        who = getattr(upd, "from_user", None)  # shaxsiy chatda botni bloklash ham shu yerga keladi - u guruh emas
+        if upd.chat.type in GROUP_TYPES and old not in ("left", "kicked") and who and not who.is_bot:
+            await send(bot, who.id, texts.bot_removed(upd.chat.title or ""), Kb(inline_keyboard=[[add_btn(texts.BOT_BACK_BTN)]]))
+        return  # chiqargan odam botni ochmagan bo'lsa Telegram yozdirmaydi (send None qaytaradi)
+    if upd.chat.type not in GROUP_TYPES:
         return
-    if upd.chat.type in ("group", "supergroup") and old in ("left", "kicked") and new in ("member", "administrator"):
-        rights = bot_rights(upd.new_chat_member)
-        await send(bot, upd.chat.id, texts.bot_added(rights), ready_kb(rights))
+    if old in ("left", "kicked"):
+        await show_rights(bot, chat, rights, hello=True)
+    elif mid := _RIGHTS_MSG.get(chat, (0,))[0]:  # huquq berildi/olindi: ro'yxat tugma bosilmasdan ham yangilanadi
+        if all(rights.values()):
+            _RIGHTS_MSG.pop(chat, None)
+        await edit(bot, chat, mid, texts.bot_added(rights), ready_kb(rights))
 
 
 @router.callback_query(F.data == "ready")
@@ -1803,6 +1854,8 @@ async def cb_ready(cq: CallbackQuery, bot: Bot):
     rights = bot_rights(await _call(bot.get_chat_member, m.chat.id, bot.id))
     await edit(bot, m.chat.id, m.message_id, texts.bot_added(rights), ready_kb(rights))
     if all(rights.values()):
+        _RIGHTS_OK.add(m.chat.id)
+        _RIGHTS_MSG.pop(m.chat.id, None)
         return await cq.answer("✅")
     await cq.answer(texts.READY_NOT_YET, show_alert=True)
 

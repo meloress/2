@@ -784,6 +784,92 @@ def test_bot_removed_aborts_game():
     asyncio.run(t())
 
 
+def test_no_group_command_works_without_rights():
+    """Bot admin qilinmaguncha va 3 ta huquq berilmaguncha guruhda buyruqlar ishlamaydi (egasining talabi 2026-12-20).
+    Haqiqiy routerlar orqali: filtr -> need_rights -> handler."""
+    from aiogram import Bot
+    from aiogram.client.session.base import BaseSession
+    from aiogram.types import Message
+    from mafia_zone import handlers, moderation, texts
+    chat, calls, rights = -1009960001, [], {"status": "member"}
+    full = {"status": "administrator", "can_delete_messages": True, "can_restrict_members": True, "can_pin_messages": True}
+
+    class S(BaseSession):
+        async def close(self): pass
+        async def stream_content(self, *a, **k): yield b""
+
+        async def make_request(self, bot, method, timeout=None):
+            name = type(method).__name__
+            calls.append((name, method))
+            if name == "GetMe":
+                return SimpleNamespace(id=999, username="testbot")
+            if name == "GetChatMember":
+                return SimpleNamespace(**(rights if method.user_id == 999 else {"status": "member"}))
+            return SimpleNamespace(message_id=700 + len(calls)) if name == "SendMessage" else True
+
+    async def t():
+        nonlocal rights
+        await db.init()
+        bot = Bot("999:" + "A" * 35, session=S())
+
+        async def say(text, router=handlers.router):
+            calls.clear()
+            m = Message.model_validate({"message_id": 5, "date": 0, "chat": {"id": chat, "type": "supergroup", "title": "G"},
+                                        "from": {"id": 8860001, "is_bot": False, "first_name": "Ali"}, "text": text,
+                                        "entities": [{"type": "bot_command", "offset": 0, "length": len(text.split()[0])}]})
+            await router.propagate_event("message", m.as_(bot), bot=bot)
+            return [m.text for n, m in calls if n == "SendMessage"]
+        for cmd in ("/game", "/couplegame", "/groupgame", "/settings", "/top", "/rules"):
+            handlers._RIGHTS_MSG.pop(chat, None)
+            out = await say(cmd)
+            assert len(out) == 1 and out[0].count("☑️") == 3 and chat not in runner.RUNNERS, cmd
+            assert any(n == "DeleteMessage" for n, _ in calls)  # buyruqning o'zi ham o'chiriladi
+        assert await say("/game") == []  # ketma-ket bosilsa ro'yxat takrorlanmaydi
+        handlers._RIGHTS_MSG.pop(chat, None)
+        assert "☑️" in (await say(".warns", moderation.router))[0]
+        mid = handlers._RIGHTS_MSG[chat][0]
+
+        # bitta huquq kam: hali ham yopiq, berilganlari yashil; ro'yxat o'zi yangilanadi (tugma bosilmasdan)
+        def upd(old, new, **kw):
+            return SimpleNamespace(chat=SimpleNamespace(id=chat, type="supergroup", title="G <b>"),
+                                   old_chat_member=SimpleNamespace(**old), new_chat_member=SimpleNamespace(**new), **kw)
+        part = {**full, "can_pin_messages": False}
+        rights = part
+        calls.clear()
+        await handlers.on_bot_member(upd({"status": "member"}, part), bot)
+        e = next(m for n, m in calls if n == "EditMessageText")
+        assert e.message_id == mid and e.text.count("☑️") == 1 and e.reply_markup
+        handlers._RIGHTS_MSG[chat] = (mid, -100)
+        assert (await say("/game"))[0].count("☑️") == 1 and chat not in runner.RUNNERS
+        rights = full
+        calls.clear()
+        await handlers.on_bot_member(upd(part, full), bot)
+        e = next(m for n, m in calls if n == "EditMessageText")
+        assert "☑️" not in e.text and "Hammasi tayyor" in e.text and not e.reply_markup
+        await say("/game")
+        assert chat in runner.RUNNERS and not any(n == "GetChatMember" for n, _ in calls)
+        # huquq olib qo'yildi: yangi buyruq yopiq, lekin ketayotganini to'xtatish mumkin
+        rights = part
+        await handlers.on_bot_member(upd(full, part), bot)
+        assert "☑️" in (await say("/start"))[0]
+        assert not any("☑️" in (x or "") for x in await say("/stop"))
+
+        # guruhdan chiqarildi: chiqargan odamga shaxsiy xabar; bot chiqargan bo'lsa yoki shaxsiy chatda bloklasa - yo'q
+        calls.clear()
+        who = SimpleNamespace(id=8860001, is_bot=False)
+        await handlers.on_bot_member(upd(part, {"status": "kicked"}, from_user=who), bot)
+        (m,) = [m for n, m in calls if n == "SendMessage" and m.chat_id == 8860001]
+        assert "chiqardingiz" in m.text and "G &lt;b&gt;" in m.text.replace("\u2063", "") and runner.config.CARD_ADMIN in m.text
+        assert "startgroup" in m.reply_markup.inline_keyboard[0][0].url and chat not in runner.RUNNERS
+        calls.clear()
+        await handlers.on_bot_member(upd(part, {"status": "left"}, from_user=SimpleNamespace(id=999, is_bot=True)), bot)
+        pm = upd({"status": "member"}, {"status": "kicked"}, from_user=who)
+        pm.chat.type, pm.chat.id = "private", 8860001
+        await handlers.on_bot_member(pm, bot)
+        assert not [1 for n, _ in calls if n == "SendMessage"]
+    asyncio.run(t())
+
+
 def test_bot_added_asks_for_rights_and_ready_button():
     from mafia_zone import handlers, texts
 
@@ -795,7 +881,7 @@ def test_bot_added_asks_for_rights_and_ready_button():
                               new_chat_member=SimpleNamespace(status="member"))
         await handlers.on_bot_member(upd, bot)
         text = bot.sent[-1][1]
-        assert bot.sent[-1][0] == -996 and "Admiral Mafia" in text and text.count("❌") == 3 and "admin huquqlarini" in text
+        assert bot.sent[-1][0] == -996 and "Admiral Mafia" in text and text.count("☑️") == 3 and "✅" not in text.split("\n\n")[1] and "admin huquqlarini" in text
         # «Tayyor ✅»: huquq yo'q - ogohlantirish; hammasi berilgach - "tayyor", tugma yo'qoladi
         answers = []
         cq = SimpleNamespace(message=SimpleNamespace(chat=SimpleNamespace(id=-996), message_id=5),

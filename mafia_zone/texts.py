@@ -189,7 +189,6 @@ def couple_dropped(dropped: list[tuple[int, str]]) -> str:
 
 NEED_PLAYERS = "😔 O'yinchilar yetarli emas (kamida <b>4</b> kishi kerak).\n<b>O'yin bekor qilindi.</b>"
 GAME_EXISTS = "⚠️ Bu guruhda o'yin allaqachon ketmoqda."
-NOT_ADMIN_WARN = "⚠️ Botni admin qiling (xabarlarni o'chirish huquqi bilan), aks holda tungi xabarlarni o'chira olmayman."
 JOINED = "✅ " + "𝐌𝐮𝐯𝐚𝐟𝐟𝐚𝐪𝐢𝐲𝐚𝐭𝐥𝐢 𝐫𝐨'𝐲𝐱𝐚𝐭𝐝𝐚𝐧 𝐨'𝐭𝐝𝐢𝐧𝐠𝐢𝐳!"
 ALREADY_IN_GAME = "⚠️ Siz allaqachon boshqa o'yindasiz."
 ALREADY_JOINED = "☑️ " + "𝐒𝐢𝐳 𝐚𝐥𝐥𝐚𝐪𝐚𝐜𝐡𝐨𝐧 𝐨'𝐲𝐢𝐧𝐠𝐚 𝐪𝐨'𝐬𝐡𝐢𝐥𝐠𝐚𝐧𝐬𝐢𝐳!"
@@ -966,12 +965,25 @@ READY_BTN = "Tayyor ✅"
 READY_NOT_YET = "Hali hamma huquqlar berilmagan. Botni admin qilib, belgilangan huquqlarni yoqing."
 
 
-def bot_added(rights: dict[str, bool]) -> str:
-    """Bot guruhga qo'shilganda: kerakli admin huquqlari ✅/❌ bilan; hammasi bo'lsa - "tayyor"."""
-    lines = "\n".join(f"{'✅' if rights.get(k) else '❌'} {v}" for k, v in BOT_RIGHTS.items())
+def bot_added(rights: dict[str, bool], hello: bool = False) -> str:
+    """Kerakli admin huquqlari: berilgani ✅ (yashil), berilmagani ☑️ (kulrang); hammasi bo'lsa - "tayyor".
+    hello - bot guruhga endi qo'shildi."""
+    lines = "\n".join(f"{'✅' if rights.get(k) else '☑️'} {v}" for k, v in BOT_RIGHTS.items())
     end = ("🎉 Hammasi tayyor! O'yinni boshlash uchun: /game" if all(rights.get(k) for k in BOT_RIGHTS)
            else "O'yin o'ynash uchun menga <b>admin huquqlarini</b> bering, so'ng «Tayyor ✅» ni bosing.")
-    return f"👋 Salom! Men <b>Admiral Mafia</b> o'yinining rasmiy botiman.\n\n{lines}\n\n{end}"
+    head = "👋 Salom! Men <b>Admiral Mafia</b> o'yinining rasmiy botiman." if hello else "<b>Admiral Mafia: admin huquqlari</b>"
+    return f"{head}\n\n{lines}\n\n{end}"
+
+
+BOT_BACK_BTN = "➕ Guruhga qaytarish"
+
+
+def bot_removed(title: str) -> str:
+    """Botni guruhdan chiqargan odamga shaxsiy xabar (ballar va sozlamalar bazada qoladi)."""
+    return (f"🚪 <b>Meni guruhdan chiqardingiz</b>\n\n👥 Guruh: <b>{escape(pro.short(title))}</b>\n\n"
+            "Balki biror narsa yoqmagandir yoki o'yinda xato chiqqandir? Yozib yuboring, tuzatib beramiz.\n\n"
+            f"💬 Yordam: @{config.CARD_ADMIN}\n\n"
+            "Guruhning ballari va sozlamalari saqlanib turadi: qaytarsangiz, hammasi joyida bo'ladi.")
 
 
 MEPRO_BTN = "Pro olish"
