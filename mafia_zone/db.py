@@ -1440,6 +1440,9 @@ def _apply(key: str, value) -> None:
         config.ORDERS_CHAT = int(value) if value else None
     elif key == "gif_ids":  # Kun/Tun GIF'lari Telegramga bir marta yuklanadi (runner.send_gif)
         config.GIF_IDS.update({str(k): str(v) for k, v in value.items()})
+    elif key == "nudge":  # eslatma holati; setdefault: saqlash paytida kelgan xabar sanog'i eski qiymat bilan bosilmasin
+        for k, v in value.items():
+            config.NUDGE.setdefault(int(k), [float(v[0]), int(v[1])])
     elif key == "name_lock":  # hazil: {"uid": "ism"} - qo'lda yoziladi, id'lar faqat bazada (repo ochiq)
         pro.FORCED.clear()
         pro.FORCED.update({int(k): str(v) for k, v in value.items()})
@@ -1636,6 +1639,15 @@ async def groups_page(q: str, sort: str, page: int, size: int = 20) -> tuple[lis
 async def group_ids() -> list[int]:
     async with Session() as s:
         return list((await s.scalars(select(Group.chat_id))).all())
+
+
+async def idle_groups(since: datetime) -> list[int]:
+    """since dan beri o'yin ketmagan (boshlanmagan, tugamagan, hozir ham yo'q) va bot admin bo'lgan guruhlar."""
+    busy = select(GameRow.chat_id).where((GameRow.status == "running") | (GameRow.started_at >= since)
+                                         | (GameRow.finished_at >= since))
+    async with Session() as s:
+        return list((await s.scalars(select(Group.chat_id).where(Group.bot_ok.is_(True),
+                                                                 Group.chat_id.not_in(busy)))).all())
 
 
 async def active_user_ids(days: int = 7) -> list[int]:

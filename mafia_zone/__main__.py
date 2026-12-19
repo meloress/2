@@ -7,7 +7,7 @@ from aiogram.enums import ParseMode
 from aiogram.types import BotCommand, BotCommandScopeAllGroupChats, BotCommandScopeAllPrivateChats
 
 from . import config, db, emoji, moderation, panel, runner
-from .handlers import new_year_gift, pro_reminder, restore_giveaways, router, season_payouts
+from .handlers import new_year_gift, nudge_loop, pro_reminder, restore_giveaways, router, season_payouts
 
 
 GROUP_COMMANDS = [  # guruhdagi buyruqlar menyusi; is_ephemeral - buyruq va javobni faqat yozgan odam ko'radi
@@ -70,6 +70,7 @@ async def main() -> None:
     runner.spawn(pro_reminder(bot))
     runner.spawn(season_payouts(bot))
     runner.spawn(new_year_gift(bot))
+    runner.spawn(nudge_loop(bot))
     await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
 
 

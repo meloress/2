@@ -2,6 +2,7 @@ import asyncio
 import logging
 import re
 import time
+from datetime import timedelta
 from html import escape
 from pathlib import Path
 
@@ -65,10 +66,13 @@ async def drop_commands(handler, msg: Message, data):
     except Exception:
         log.exception("moderatsiya")
     r = RUNNERS.get(getattr(msg.chat, "id", None))
-    if r and not r.game and r.lobby_msg and not (msg.text or "").startswith("/") and not (
+    if not (msg.text or "").startswith("/") and not (
             getattr(msg, "new_chat_members", None) or getattr(msg, "left_chat_member", None)
             or getattr(msg, "pinned_message", None)):
-        r.lobby_msgs += 1  # ro'yxat ochiq: 10 xabardan keyin pastga qayta chiqadi (Runner._lobby_loop)
+        if r and not r.game and r.lobby_msg:
+            r.lobby_msgs += 1  # ro'yxat ochiq: 10 xabardan keyin pastga qayta chiqadi (Runner._lobby_loop)
+        if (n := config.NUDGE.get(getattr(msg.chat, "id", None))) and n[1] < config.NUDGE_MSGS:
+            n[1] += 1  # 🎮 eslatma: oradan yetarli yozishma o'tmasa keyingisi yuborilmaydi (nudge_idle)
     try:
         return await handler(msg, data)
     finally:
@@ -1556,6 +1560,42 @@ async def season_payouts(bot: Bot) -> None:
         await asyncio.sleep(3600)
 
 
+_BUSY: dict[int, float] = {}  # guruhda ro'yxat yoki o'yin oxirgi marta ko'rilgan vaqt (boshlanmay qolgan ro'yxat bazada yo'q)
+
+
+async def nudge_idle(bot: Bot) -> None:
+    """O'yinsiz qolgan guruhlarga texts.NUDGE (qoidalar: config.NUDGE_*). Birinchisiga yozishma sharti yo'q."""
+    t = db.now()
+    ts = t.timestamp()
+    _BUSY.update(dict.fromkeys(RUNNERS, ts))
+    if (t + db.TASHKENT).hour < config.NUDGE_FROM:
+        return
+    for chat in await db.idle_groups(t - timedelta(seconds=config.NUDGE_GAP)):
+        at, msgs = config.NUDGE.get(chat, (0, config.NUDGE_MSGS))
+        if (chat in RUNNERS or ts - max(at, _BUSY.get(chat, 0)) < config.NUDGE_GAP or msgs < config.NUDGE_MSGS):
+            continue
+        config.NUDGE[chat] = [ts, 0]  # yuborilmasa ham: chiqarilgan/huquqsiz guruh har daqiqa so'ralmasin
+        if chat not in _RIGHTS_OK:  # huquqsiz guruhda /game baribir ishlamaydi (need_rights)
+            if not all(bot_rights(await _call(bot.get_chat_member, chat, bot.id)).values()):
+                continue
+            _RIGHTS_OK.add(chat)
+        await send(bot, chat, texts.NUDGE)
+        await asyncio.sleep(0.05)  # ko'p guruh birdan: Telegramning umumiy ~30/s limiti
+
+
+async def nudge_loop(bot: Bot) -> None:
+    saved = None
+    while True:
+        try:
+            await nudge_idle(bot)
+            if (state := {str(k): list(v) for k, v in config.NUDGE.items()}) != saved:  # redeploydan keyin qayta yuborilmasin
+                await db.save_settings({"nudge": state})
+                saved = state
+        except Exception:
+            log.exception("o'yin eslatmasi")
+        await asyncio.sleep(60)
+
+
 @router.message(Command("top"), PRIVATE)
 async def cmd_top(msg: Message):
     text, kb = await top_view(msg.from_user.id)
@@ -1864,6 +1904,8 @@ async def cb_ready(cq: CallbackQuery, bot: Bot):
 async def on_migrate(msg: Message):
     """Guruh supergroup'ga aylandi: guruhning ballari, sozlamalari va o'yini yangi chat ID ga ko'chadi."""
     await db.move_chat(msg.chat.id, msg.migrate_to_chat_id)
+    if n := config.NUDGE.pop(msg.chat.id, None):
+        config.NUDGE[msg.migrate_to_chat_id] = n
     if r := RUNNERS.get(msg.chat.id):
         await r.move(msg.migrate_to_chat_id)
 

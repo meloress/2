@@ -44,6 +44,10 @@ GIFT_AT = datetime(2026, 12, 31, 19, tzinfo=timezone.utc)  # 2027-01-01 00:00 To
 GIFT_UNTIL = datetime(2027, 1, 7, 19, tzinfo=timezone.utc)  # 2027-01-08 00:00 Toshkent (7-yanvar oxirigacha)
 GIFT_PRIZES = {"d300": 500, "d600": 225, "d2027": 10, "g1": 225, "g3": 90, "g5": 23, "prot": 150, "maskv": 90,
                "role": 75, "pro1": 60, "pro2": 30, "pro3": 22}
+# 🎮 O'yinsiz guruhga eslatma (egasining talabi 2026-12-20): shuncha soniya o'yin bo'lmasa, shu soatdan (Toshkent)
+# yarim tungacha; keyingisi yana shuncha vaqtdan keyin va oradan kamida shuncha odam xabari o'tsa
+NUDGE_GAP, NUDGE_FROM, NUDGE_MSGS = 7200, 7, 20
+NUDGE: dict[int, list] = {}  # guruh -> [oxirgi eslatma vaqti, undan keyingi xabarlar soni]; settings "nudge" da saqlanadi
 SEASON_PRIZES = [10, 5, 3]  # oylik reyting: 1-, 2-, 3-o'ringa olmos (oy tugagach db.pay_season)
 # /leave faqat Pro uchun (cheksiz, bepul). Oddiy o'yinchida bepul chiqish 0: o'yin paytida guruhdan chiqib
 # ketsa darhol jarima. -1000 da o'yinga kirolmaydi
