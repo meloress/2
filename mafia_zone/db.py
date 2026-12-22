@@ -1864,7 +1864,7 @@ async def croc_chat_board(since: datetime | None = None, limit: int = 25) -> lis
     """[(chat, nomi, username, raundlar)]: tugagan raundlar soni bo'yicha; bot admin bo'lmagan guruh chiqmaydi."""
     q = (select(CrocRound.chat_id, Group.title, Group.username, func.count())
          .join(Group, Group.chat_id == CrocRound.chat_id)
-         .where(CrocRound.status != "active", Group.bot_ok.is_(True)))
+         .where(CrocRound.status.notin_(("active", "idle")), Group.bot_ok.is_(True)))
     if since is not None:
         q = q.where(CrocRound.ended_at >= since)
     q = q.group_by(CrocRound.chat_id, Group.title, Group.username).order_by(func.count().desc(), CrocRound.chat_id)

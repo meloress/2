@@ -42,6 +42,10 @@ class Bot:
     async def get_chat_member(self, chat_id, uid):
         return NS(status="member")
 
+    async def set_message_reaction(self, chat_id, message_id, reaction=None, **kw):
+        self.menus.append(("react", chat_id, message_id, reaction[0].emoji))
+        return True
+
 
 def user(uid, name=None):
     return NS(id=uid, full_name=f"U{uid}" if name is None else name, username=None, is_bot=False)
@@ -55,7 +59,7 @@ def gmsg(cid, uid, text, bot=None):
     async def answer(t, **kw):
         return await bot.send_message(cid, t)
     return NS(chat=chat(cid), from_user=user(uid), sender_chat=None, text=text, forward_origin=None, via_bot=None,
-              bot=bot, answer=answer, reply=answer)
+              bot=bot, answer=answer, reply=answer, message_id=77)
 
 
 class CQ:
@@ -105,17 +109,44 @@ def test_words_file():
     assert len(set(exacts)) == len(exacts)  # apostrof bilan ham bir xil bo'lgan ikki so'z yo'q
 
 
+def test_pick_no_repeat_until_all_used():
+    """Hamma so'z bir marta chiqmaguncha takror yo'q; keyin aylana yangidan. Bazadagi tarixdan ham shu holat."""
+    old, cr.WORDS = cr.WORDS, ["olma", "anor", "uzum", "behi"]
+    try:
+        cr.RECENT.pop(-5, None)
+        first = [cr.pick(-5) for _ in range(4)]
+        assert sorted(first) == sorted(cr.WORDS)
+        second = [cr.pick(-5) for _ in range(4)]
+        assert sorted(second) == sorted(cr.WORDS)
+        assert cr.pick(-5, avoid=cr.WORDS[:3]) == "behi" and cr.RECENT[-5] == {"behi"}
+        assert cr.cycle(["olma", "anor", "uzum", "behi", "anor"]) == {"anor"}
+        assert cr.cycle(["olma", "anor"]) == {"olma", "anor"}
+    finally:
+        cr.WORDS = old
+        cr.RECENT.pop(-5, None)
+
+
 def test_matching():
     cr.set_words(["o'rik", "to'y", "toy", "tish yuvmoq", "olma"])
     for g in ["o'rik", "oʻrik", "o’rik", "o‘rik", "O'RIK", " o'rik! ", "orik", "ўрик", "«O`rik»"]:
         assert cr.matches(g, "o'rik"), g
-    for g in ["o'rik bu", "o'riklar", "rik", "", "!!!"]:
+    for g in ["rik", "", "!!!", "o'rik bu meva", "o'rikzor", "o'rikk"]:
         assert not cr.matches(g, "o'rik"), g
+    # qo'shimcha, -mi, bitta ortiqcha so'z, fe'l shakli (egasining talabi 2026-12-23)
+    for g, w in [("o'riklar", "o'rik"), ("o'rikmi?", "o'rik"), ("bu o'rik", "o'rik"), ("o'rik mi", "o'rik"),
+                 ("oriklarni", "o'rik"), ("tish yuvish", "tish yuvmoq"), ("tish yuvmoqmi", "tish yuvmoq"),
+                 ("tish cho'tkasini", "tish cho'tkasi"), ("o'qimoq", "o'qish"), ("yugurish", "yugurmoq")]:
+        assert cr.matches(g, w), (g, w)
+    for g, w in [("tish", "tish yuvmoq"), ("yuvmoq", "tish yuvmoq"), ("o'q", "o'qish"), ("otlar", "ot"),
+                 ("bu yerda tish yuvish", "tish yuvmoq"), ("toylar", "to'y"), ("o'lma", "olma"), ("o'lmalar", "olma")]:
+        assert not cr.matches(g, w), (g, w)
+    assert cr.near("mushk", "mushuk") and cr.near("mushuq", "mushuk") and cr.near("bu mushuk", "mushuk") is False
+    assert not cr.near("ot", "it") and not cr.near("kuchuk", "mushuk")
     assert cr.matches("тўй", "to'y") and cr.matches("To'y", "to'y")
     assert not cr.matches("toy", "to'y") and cr.matches("toy", "toy")  # apostrofsiz boshqa so'z: o'tmaydi
     assert not cr.matches("to'y", "toy")
     assert cr.matches("Tish yuvmoq", "tish yuvmoq") and cr.matches("tishyuvmoq", "tish yuvmoq")
-    assert cr.matches("ОЛМА", "olma") and not cr.matches("olma olma", "olma")
+    assert cr.matches("ОЛМА", "olma") and not cr.matches("olma olma olma", "olma")
     assert cr.latin("ер елка") == "yer yelka" and cr.latin("телефон") == "telefon"
 
 
@@ -161,7 +192,13 @@ def test_round_one_winner_priority_and_rating():
         assert q.answers == [("olma", True)]  # faqat so'zning o'zi
         kb = [x for x in bot.sent if "tushuntiradi" in x[1]][-1][2]
         assert [[b.callback_data for b in row] for row in kb.inline_keyboard] == [[f"cr:see:{r.id}"], [f"cr:new:{r.id}"]]
+        assert not await cr.on_text(gmsg(cid, a, "olma"), bot) and cid in cr.ROUNDS  # boshlovchi hali yozmagan
+        assert not await cr.on_text(gmsg(cid, host, "qizil meva"), bot) and cr.ROUNDS[cid].talked
         assert not await cr.on_text(gmsg(cid, a, "nok"), bot)  # noto'g'ri
+        assert not await cr.on_text(gmsg(cid, a, "olmq"), bot) and cid in cr.ROUNDS  # yaqin: 🔥, bir marta
+        assert not await cr.on_text(gmsg(cid, a, "olmw"), bot)
+        await asyncio.sleep(0.05)
+        assert [m for m in bot.menus if m[0] == "react"] == [("react", cid, 77, "🔥")]
         n = len(bot.sent)
         got = await asyncio.gather(cr.on_text(gmsg(cid, a, "Olma!"), bot), cr.on_text(gmsg(cid, b, "olma"), bot))
         assert got == [True, False] and cid not in cr.ROUNDS  # bir vaqtda ikki to'g'ri javob - bitta g'olib
@@ -225,6 +262,19 @@ def test_new_word_unlimited_stop_and_timeout():
         r = cr.ROUNDS[cid]
         await cr.end(bot, r, "expired")
         assert "Vaqt tugadi" in bot.sent[-1][1] and cid not in cr.ROUNDS
+        # boshlovchi IDLE_SEC jim - raund tugaydi, guruh reytingida hisoblanmaydi
+        old_idle, cr.IDLE_SEC = cr.IDLE_SEC, 0.3
+        try:
+            await cr.start(bot, chat(cid), user(host))
+            await asyncio.sleep(0.2)
+            await cr.on_text(gmsg(cid, host, "salom"), bot)  # yozdi - hisob qaytadan
+            await asyncio.sleep(0.2)
+            assert cid in cr.ROUNDS
+            await settle(lambda: any("hech narsa yozmadi" in x[1] for x in bot.sent))
+            idle = [x for x in bot.sent if "hech narsa yozmadi" in x[1]]
+            assert cid not in cr.ROUNDS and idle[-1][2].inline_keyboard[0][0].callback_data == "cr:host"
+        finally:
+            cr.IDLE_SEC = old_idle
         q = CQ(cid, host, f"cr:see:{r.id}")  # tugagan raund tugmasi
         await cr.cb_croc(q, bot)
         assert q.answers == [(texts.CROC_ENDED, True)]
@@ -270,7 +320,7 @@ def test_switch_modes_and_menus():
             runner.RUNNERS.pop(cid)
         assert await cr.switch(bot, cid, s) is None
         assert cid in cr.CROC and (await db.group_settings(cid))["game_mode"] == "croc"
-        assert bot.menus[-1] == ("set", cid, [c.command for c in cr.COMMANDS]) and "Krokodil yoqildi" in bot.sent[-1][1]
+        assert bot.menus[-1] == ("set", cid, [c.command for c in cr.COMMANDS]) and "Sirli so'z yoqildi" in bot.sent[-1][1]
         await cr.start(bot, chat(cid), user(BASE + 31))
         assert await cr.switch(bot, cid, s) == texts.CROC_BUSY_CROC and cid in cr.CROC
         await cr.end(bot, cr.ROUNDS[cid], "stopped")
@@ -288,6 +338,7 @@ def test_migrate_moves_rounds_and_rating():
         cr.CROC.add(old)
         cr.set_words(["olma"])
         await cr.start(bot, chat(old), user(host))
+        await cr.on_text(gmsg(old, host, "qizil meva"), bot)
         await db.move_chat(old, new)
         await cr.move(bot, old, new)
         assert new in cr.CROC and old not in cr.CROC and cr.ROUNDS[new].chat == new
@@ -367,6 +418,7 @@ def test_dispatcher_croc_group_blocks_mafia_and_plays():
         await dp.feed_update(bot, upd(cid, host, "/start", 2))
         await settle(lambda: any("tushuntiradi" in m.text for m in sent()))
         assert cr.ROUNDS[cid].host == host and 102 in deleted()
+        await dp.feed_update(bot, upd(cid, host, "qizil meva", 9))  # boshlovchi tushuntiradi
         await dp.feed_update(bot, upd(cid, a, "O'lma", 3))  # noto'g'ri - jim
         assert cid in cr.ROUNDS
         await dp.feed_update(bot, upd(cid, a, "olma", 4))
@@ -398,7 +450,7 @@ def test_settings_button_switches_mode():
         q.bot = bot
         await handlers.cb_settings(q, bot)
         assert cid in cr.CROC and (await db.group_settings(cid))["game_mode"] == "croc"
-        assert "Krokodil" in handlers.settings_text(await db.group_settings(cid)) and "Krokodil" in q.edits[-1]
+        assert "Sirli so'z" in handlers.settings_text(await db.group_settings(cid)) and "Sirli so'z" in q.edits[-1]
         q = CQ(cid, admin, "s:mode")
         q.bot = bot
         cr.ROUNDS[cid] = NS(task=None)  # raund ketyapti

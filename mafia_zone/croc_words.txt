@@ -1459,3 +1459,3441 @@ mis
 qo'rg'oshin
 kompost
 o'g'it
+
+# Yangi: hayvonlar, o'simliklar, taomlar
+it
+ho'kiz
+buqa
+g'unajin
+biya
+ayg'ir
+qulun
+xachir
+cho'chqa
+qo'chqor
+taka
+sovliq
+qoramol
+bo'taloq
+xo'tik
+poni
+arg'umoq
+tulpor
+bedana
+qirg'ovul
+kaklik
+kanareyka
+dengiz cho'chqasi
+xomyak
+bo'rsiq
+suvsar
+jayra
+tovushqon
+qoplon
+ilvirs
+silovsin
+sirtlon
+chiyabo'ri
+to'ng'iz
+arxar
+tog' echkisi
+los
+bizon
+antilopa
+oq ayiq
+qo'ng'ir ayiq
+lama
+alpaka
+qo'tos
+chumolixo'r
+orangutan
+pantera
+puma
+ko'rsichqon
+yumronqoziq
+sug'ur
+dala sichqoni
+piton
+kobra
+anakonda
+zaharli ilon
+ilonbaliq
+echkemar
+qirg'iy
+kalxat
+shunqor
+qarchig'ay
+qizilishton
+chug'urchuq
+mayna
+musicha
+zag'cha
+to'rg'ay
+chittak
+popishak
+oqqush
+turna
+chag'alay
+pelikan
+kolibri
+yovvoyi o'rdak
+pochta kaptari
+suvarak
+burga
+kana
+qandala
+kuya
+xonqizi
+chirildoq
+qovoqari
+termit
+qirqoyoq
+mingoyoq
+ipak qurti
+pilla
+so'na
+zuluk
+shilliqqurt
+laqqa
+zog'ora
+sazan
+cho'rtan
+qizil baliq
+karas
+skumbriya
+forel
+oq amur
+do'ngpeshona
+qilich baliq
+dengiz yulduzi
+dengiz oti
+dengiz kirpisi
+kalmar
+krevetka
+omar
+midiya
+chig'anoq
+piranya
+dengiz sheri
+dengiz toshbaqasi
+daydi it
+qo'riqchi it
+ov iti
+cho'pon iti
+qora mushuk
+qanot
+tumshuq
+dum
+tuyoq
+jun
+tangacha
+suzgich
+xartum
+o'rkach
+qobiq
+hasharot
+parranda
+yirtqich hayvon
+uy hayvoni
+katak
+poda
+suruv
+ari uyasi
+o'rgimchak to'ri
+baliq ovi
+ot poygasi
+tut
+qarag'ay
+qayrag'och
+zarang
+akatsiya
+jiyda
+majnuntol
+sarv
+bambuk
+kashtan
+saksovul
+yulg'un
+sakura
+po'stloq
+kurtak
+g'uncha
+gulbarg
+tikan
+poya
+novda
+kunda
+xazon
+ko'chat
+buta
+g'o'za
+paxta
+chigit
+ko'sak
+g'o'zapoya
+paxta dalasi
+arpa
+suli
+javdar
+tariq
+jo'xori
+sholi
+boshoq
+so'ta
+kungaboqar
+kungaboqar urug'i
+shakarqamish
+beda
+pichan
+somon
+maysa
+chim
+begona o't
+o'tloq
+tokzor
+poliz
+gulzor
+nilufar
+nargiz
+chinnigul
+lolaqizg'aldoq
+qoqio't
+gulsafsar
+xrizantema
+orxideya
+gultojixo'roz
+lavanda
+nastarin
+o'rik guli
+guldasta
+gulchambar
+gultuvak
+fikus
+xona guli
+aloe
+rayhon
+jambil
+yalpiz
+shivit
+kashnich
+petrushka
+ko'k piyoz
+selderey
+otquloq
+ismaloq
+ko'kat
+isiriq
+yantoq
+shuvoq
+yo'sin
+qirqquloq
+pechak
+tok
+sabzavot
+rezavor meva
+bulg'or qalampiri
+rediska
+gulkaram
+brokkoli
+kabachok
+batat
+shampinyon
+zaytun
+zanjabil
+yasmiq
+soya
+kunjut
+yashil no'xat
+dukkak
+qoraqat
+maymunjon
+chakanda
+chernika
+zirk
+na'matak
+do'lana
+chilonjiyda
+olxo'ri
+nektarin
+greypfrut
+laym
+avokado
+mango
+kokos
+handalak
+husayni
+kishmish
+anor donasi
+banan po'sti
+tarvuz po'chog'i
+yong'oq po'chog'i
+o'rmon yong'og'i
+kashu
+kedr yong'og'i
+chilg'o'za
+danak
+po'choq
+mag'iz
+go'sht
+qiyma
+dumba
+qo'y go'shti
+mol go'shti
+tovuq go'shti
+tovuq qanoti
+qovurilgan tovuq
+qovurma
+qovurdoq
+qozon kabob
+jigar kabob
+lula kabob
+kalla-pocha
+barak
+tuxum barak
+qovoq manti
+moshxo'rda
+moshkichiri
+shavla
+shivit oshi
+to'y oshi
+devzira
+shirguruch
+beshbarmoq
+do'lma
+manpar
+qovurma lag'mon
+tovuq sho'rva
+no'xat sho'rva
+qaynatma sho'rva
+qovoq somsa
+ko'k somsa
+varaqi somsa
+gumma
+cheburek
+belyash
+yupqa
+qatlama
+bo'g'irsoq
+obi non
+shirmoy non
+qora non
+issiq non
+baton
+non ushog'i
+qotgan non
+xamir
+xamirturush
+un
+chak-chak
+pashmak
+halvaytar
+tolqon
+obakidandon
+shakarob
+achchiq-chuchuk
+vinegret
+olivye
+meva salati
+tuzlangan bodring
+qovurilgan baliq
+dudlangan baliq
+qaynatilgan tuxum
+qovurilgan tuxum
+tuxum sarig'i
+tuxum oqi
+tuxum po'chog'i
+bedana tuxumi
+qovurilgan kartoshka
+kartoshka fri
+pyure
+suli bo'tqasi
+pelmen
+borsh
+okroshka
+golubsi
+gulyash
+shnitsel
+steyk
+spagetti
+vermishel
+grechka
+sushi
+ramen
+kimchi
+shaurma
+doner
+hot-dog
+nagets
+chizburger
+buterbrod
+tost
+fast-fud
+paxlava
+lokum
+zefir
+marmelad
+karamel
+draje
+jele
+puding
+vafli
+keks
+rulet
+biskvit
+medovik
+chizkeyk
+ekler
+ponchik
+bulochka
+kruassan
+to'y torti
+eskimo
+plombir
+pishiriq
+shirinlik
+desert
+gazak
+kreker
+suxari
+turshak
+qovun qoqi
+o'rik danagi
+quruq meva
+qovurilgan no'xat
+sardelka
+konserva
+tushonka
+ikra
+krab tayoqchasi
+smetana
+tvorog
+brinza
+quyultirilgan sut
+margarin
+yog'
+o'simlik yog'i
+paxta yog'i
+zaytun yog'i
+zira
+qora murch
+dolchin
+vanil
+zafaron
+ziravor
+dafna bargi
+sirka
+soda
+xantal
+sous
+soya sousi
+tomat pastasi
+qora choy
+limonli choy
+muzli choy
+shirchoy
+issiq shokolad
+kapuchino
+latte
+espresso
+mineral suv
+gazli suv
+kola
+energetik
+kokteyl
+sut kokteyli
+smuzi
+qimiz
+chalob
+go'ja
+anor sharbati
+apelsin sharbati
+kvas
+kisel
+nonushta
+tushlik
+kechki ovqat
+
+# Yangi: uy, kiyim, tana, oila
+mebel
+tumba
+komod
+servant
+taburetka
+skameyka
+o'rindiq
+kiyim shkafi
+oshxona stoli
+yozuv stoli
+kompyuter stoli
+jurnal stoli
+bolalar karavoti
+ikki kishilik karavot
+ikki qavatli karavot
+yotoq
+matras
+to'shak
+yostiq jildi
+ko'rpa jildi
+karniz
+jalyuzi
+deraza tokchasi
+deraza oynasi
+tokcha
+ostona
+eshik tutqichi
+eshik qo'ng'irog'i
+eshik ko'zchasi
+kalit ilgich
+kiyim ilgich
+oyoq kiyim javoni
+garderob
+gilamcha
+poyandoz
+palos
+sholcha
+bo'yra
+kigiz
+mutaka
+devor soati
+gulqog'oz
+pol
+lyustra
+torsher
+stol chirog'i
+tungi chiroq
+radiator
+isitgich
+kamin
+bolalar aravachasi
+so'rg'ich
+taglik
+yo'rgak
+patnis
+uy
+kvartira
+xona
+bolalar xonasi
+dahliz
+balkon
+chordoq
+podyezd
+domofon
+pochta qutisi
+axlatxona
+ko'p qavatli uy
+dala hovli
+yozgi oshxona
+kastryulya
+cho'mich
+kafgir
+kesish taxtasi
+qirg'ich
+go'sht maydalagich
+yong'oq chaqqich
+konserva ochqich
+shisha ochqich
+voronka
+o'qlov
+supra
+tog'ora
+lagan
+chinni idish
+idish
+idish-tovoq
+qanddon
+tuzdon
+non savati
+savat
+salfetka
+banka
+qopqoq
+tiqin
+paket
+sellofan
+folga
+kleyonka
+qolip
+qasqon
+choydish
+krujka
+grafin
+ko'za
+obdasta
+bidon
+kanistr
+flyaga
+baklashka
+tish kovlagich
+charx
+qayroq
+tarozi
+elektr choynak
+qahva mashinasi
+sharbat siqgich
+multivarka
+duxovka
+elektr plita
+idish yuvish mashinasi
+suv isitgich
+suv filtri
+gaz ballon
+robot changyutgich
+tikuv mashinasi
+dazmol taxtasi
+kir quritgich
+kir qisqich
+kir savati
+kir yuvish kukuni
+kir sovun
+oqartirgich
+dog' ketkazgich
+idish yuvish vositasi
+idish quritgich
+oyna tozalagich
+gubka
+latta
+shvabra
+cho'tka
+xokandoz
+axlat chelagi
+axlat paketi
+dog'
+qopqon
+jo'mrak
+rakovina
+unitaz
+tualet qog'ozi
+kafel
+quvur
+sovundon
+suyuq sovun
+mochalka
+nam salfetka
+quloq tayoqchasi
+pinset
+tirnoq qaychisi
+ustara
+soqol mashinkasi
+soch mashinkasi
+soch bo'yog'i
+tish ipi
+dezodorant
+gel
+kosmetika
+upa
+qosh qalami
+surma
+o'sma
+xina
+angishvona
+ignadon
+g'altak
+kalava
+mato
+ipak
+charm
+mo'yna
+yamoq
+santimetr
+kashta
+yumshoq o'yinchoq
+o'yinchoq mashina
+konstruktor
+pazl
+rubik kubigi
+archa o'yinchog'i
+qop
+xalta
+to'rva
+ilmoq
+shamdon
+uy telefoni
+hisoblagich
+kvitansiya
+issiqxona
+tomorqa
+ariq
+panjara
+so'ri
+supa
+hovuz
+favvora
+ishkom
+maysazor
+qo'rqinchoq
+belkurak
+panshaxa
+xaskash
+shlang
+suv purkagich
+tachka
+o't o'rish mashinasi
+bog' qaychi
+otvyortka
+ombur
+gayka kaliti
+gayka
+bolt
+shurup
+parma
+drel
+egov
+randa
+tesha
+iskana
+lom
+kuvalda
+ruletka
+shpatel
+izolenta
+sim
+uzaytirgich
+qoziq
+taxta
+fanera
+shag'al
+beton
+gips
+ohak
+domkrat
+asboblar qutisi
+kiyim
+bosh kiyim
+oyoq kiyim
+kalta shim
+sport kiyim
+sport shim
+kombinezon
+jilet
+bluzka
+sarafan
+kofta
+xudi
+qishki kurtka
+charm kurtka
+yomg'irpo'sh
+plash
+tungi ko'ylak
+telpak
+quloqchin
+shlyapa
+kaska
+durra
+paranji
+belbog'
+yoqa
+yeng
+cho'ntak
+kolgotka
+kapalak galstuk
+maktab formasi
+harbiy kiyim
+oq xalat
+milliy kiyim
+suzish kiyimi
+botinka
+sandaliya
+tapochka
+kedi
+kovush
+mahsi
+choriq
+rezina etik
+baland poshnali tufli
+poshna
+bog'ich
+qo'l soati
+quyosh ko'zoynagi
+linza
+ro'molcha
+brelok
+taqinchoq
+munchoq
+kulon
+broshka
+nikoh uzugi
+tilla tish
+soch to'g'nag'ich
+soch rezinkasi
+bant
+bank kartasi
+sinfxona
+sinf
+parta
+partadosh
+darslik
+bloknot
+katak daftar
+chiziqli daftar
+rangli qalam
+flomaster
+marker
+qalamtarosh
+transportir
+akvarel
+ko'rsatkich tayoq
+maktab qo'ng'irog'i
+oxirgi qo'ng'iroq
+bitiruv kechasi
+dars jadvali
+uy vazifasi
+nazorat ishi
+insho
+diktant
+test
+shpargalka
+attestat
+guvohnoma
+sertifikat
+siyoh
+karton
+rangli qog'oz
+skrepka
+knopka
+xatcho'p
+muqova
+varaq
+sahifa
+probirka
+kolba
+tajriba
+matematika
+fizika
+kimyo
+biologiya
+tarix
+geografiya
+adabiyot
+ona tili
+ingliz tili
+informatika
+jismoniy tarbiya
+mehnat darsi
+sport zali
+stipendiya
+ma'ruza
+seminar
+kontrakt
+hujjat
+muhr
+imzo
+ofis kreslosi
+kseroks
+vizitka
+majlis
+hisobot
+shartnoma
+ariza
+rezyume
+bosh barmoq
+ko'rsatkich barmoq
+jimjiloq
+oyoq barmog'i
+musht
+to'piq
+boldir
+qo'ltiq
+bo'g'im
+ko'z qovog'i
+ko'z qorachig'i
+ko'z yoshi
+burun teshigi
+milk
+jag'
+tanglay
+sut tishi
+aql tishi
+kokil
+jingalak soch
+ter
+xol
+sepkil
+ajin
+chandiq
+ko'karish
+husnbuzar
+bosh suyagi
+qon tomir
+ichak
+yurak urishi
+puls
+nafas
+qon guruhi
+barmoq izi
+tish og'rig'i
+bosh og'rig'i
+qorin og'rig'i
+quloq og'rig'i
+tomoq og'rig'i
+bel og'rig'i
+tumov
+gripp
+angina
+allergiya
+suvchechak
+qizamiq
+koronavirus
+virus
+mikrob
+oftob urishi
+zaharlanish
+kuyish
+yara
+jarohat
+suyak sinishi
+bosh aylanishi
+ko'ngil aynishi
+qon bosimi
+qand kasalligi
+uyqusizlik
+dori
+tabletka
+yo'tal siropi
+malham
+bint
+leykoplast
+yod
+zelyonka
+shprits
+ukol
+kapelnitsa
+fonendoskop
+bosim o'lchagich
+retsept
+rentgen
+analiz
+emlash
+zambil
+nogironlar aravachasi
+operatsiya
+palata
+poliklinika
+tug'ruqxona
+sanatoriy
+plomba
+breket
+eshitish apparati
+massaj
+vitamin
+tibbiy niqob
+grelka
+burun tomchisi
+ko'z tomchisi
+aptechka
+tibbiy ko'rik
+bemor
+parhez
+badantarbiya
+ertalabki mashq
+ota-ona
+farzand
+o'g'il
+qizaloq
+o'g'il bola
+qiz bola
+chevara
+evara
+yanga
+pochcha
+quda
+qudag'ay
+qaynag'a
+qaynsingil
+o'gay ona
+o'gay ota
+jiyan
+amakivachcha
+xolavachcha
+tog'avachcha
+ammavachcha
+kenjatoy
+to'ng'ich
+keksa
+ayol
+erkak
+kichkintoy
+bog'cha bolasi
+enaga
+oila boshlig'i
+mezbon
+uy bekasi
+uy egasi
+ijarachi
+hamkasb
+sherik
+tengdosh
+sinfdosh
+kursdosh
+ustoz
+shogird
+domla
+rektor
+dekan
+kotiba
+navbatchi
+sinf rahbari
+a'lochi
+bitiruvchi
+abituriyent
+nafaqaxo'r
+oqsoqol
+mahalla raisi
+vatandosh
+chet ellik
+sayyoh
+yo'lovchi
+piyoda
+mijoz
+xaridor
+tomoshabin
+muxlis
+g'olib
+ko'ngilli
+guvoh
+ishchi
+xodim
+polvon
+novcha
+chapaqay
+erkatoy
+yig'loqi
+maqtanchoq
+bezori
+chaqimchi
+yolg'onchi
+gapdon
+kamgap
+shirinxo'r
+kitobxon
+dugona
+oshna
+jo'ra
+tanish
+begona
+telefon g'ilofi
+ko'pik
+zajigalka
+pidjak
+fufayka
+yaktak
+suzish ko'zoynagi
+jun paypoq
+aqlli soat
+feruza
+devoriy gazeta
+bilimlar kuni
+birinchi qo'ng'iroq
+auditoriya
+to'garak
+repetitor
+o'quv markazi
+chizmachilik
+musiqa darsi
+rasm darsi
+alifbo
+harf
+raqam
+karra jadvali
+elektron pochta
+ish safari
+qabulxona
+oq soch
+oyoq izi
+protez
+antibiotik
+yoga
+fitnes
+trenajor
+boja
+ovsin
+turmush o'rtoq
+o'yinqaroq
+injiq
+bilag'on
+hazilkash
+o'yinchi
+raqib
+jamoadosh
+sardor
+gid
+hamroh
+kuyovjo'ra
+yelpig'ich
+pashsha urgich
+girlyanda
+lenta
+manekin
+yo'l sumkasi
+bir martalik stakan
+naycha
+uzumzor
+kaptarxona
+uy ta'miri
+uy ko'chish
+hashar
+birinchi yordam
+qutqaruvchi
+dori ichmoq
+ukol qilmoq
+tugma qadamoq
+ignaga ip o'tkazmoq
+gilam qoqmoq
+deraza artmoq
+chang artmoq
+dasturxon yozmoq
+axlat chiqarmoq
+soch o'rmoq
+bog'ich bog'lamoq
+galstuk taqmoq
+ko'zoynak taqmoq
+mix qoqmoq
+lampochka almashtirmoq
+o't o'rmoq
+qor kuramoq
+
+# Yangi: kasblar, transport, texnika, joylar
+yo'l politsiyachisi
+farmatsevt
+pediatr
+terapevt
+ko'z shifokori
+bolalar shifokori
+bosh shifokor
+psixolog
+logoped
+doya
+laborant
+massajchi
+professor
+prokuror
+tergovchi
+notarius
+soqchi
+bojxonachi
+chegarachi
+serjant
+leytenant
+polkovnik
+desantchi
+snayper
+sapyor
+tankchi
+tansoqchi
+inkassator
+qo'riqchi
+g'avvos
+alpinist
+ekskursovod
+do'kondor
+konsultant
+menejer
+dizayner
+iqtisodchi
+buxgalter
+omborchi
+yuk tashuvchi
+hammol
+aravakash
+taksichi
+shaxtyor
+neftchi
+kranchi
+payvandchi
+suvoqchi
+bo'yoqchi
+g'isht teruvchi
+chilangar
+tunukasoz
+etikdo'z
+soatsoz
+zardo'z
+kashtado'z
+to'quvchi
+naqqosh
+o'ymakor
+misgar
+pichoqchi
+hunarmand
+usta
+fermer
+paxtakor
+asalarichi
+chorvador
+podachi
+traktorchi
+kombaynchi
+mirob
+o'rmonchi
+o'tinchi
+qandolatchi
+shashlikchi
+somsapaz
+choyxonachi
+barista
+idish yuvuvchi
+konduktor
+styuardessa
+dispetcher
+provodnik
+kontrolyor
+matros
+temir yo'lchi
+qayiqchi
+velosipedchi
+mototsiklchi
+teleboshlovchi
+operator
+montajchi
+ssenariynavis
+prodyuser
+muxbir
+sharhlovchi
+muharrir
+hofiz
+baxshi
+sozanda
+kloun
+akrobat
+dorboz
+fokuschi
+qo'g'irchoqboz
+balerina
+gitarist
+barabanchi
+skripkachi
+dutorchi
+karnaychi
+surnaychi
+doirachi
+tamada
+hayvon o'rgatuvchi
+veb-dizayner
+tizim administratori
+kompyuter ustasi
+telefon ustasi
+xizmatkor
+manikyur ustasi
+kosmetolog
+vizajist
+arxitektor
+geolog
+kimyogar
+matematik
+tarixchi
+biolog
+astronom
+hokim
+rais
+posbon
+stajyor
+administrator
+rieltor
+instruktor
+stetoskop
+tomchilatgich
+plastir
+skalpel
+rezina qo'lqop
+sinf xonasi
+sinf jurnali
+interaktiv doska
+kishan
+rezina tayoq
+politsiya iti
+sirena
+ratsiya
+megafon
+pistolet
+forma
+bronejilet
+zambarak
+o't o'chirgich
+yong'in
+kapgir
+kastryulka
+oshpaz qalpog'i
+kelma
+beton qorgich
+zambilg'altak
+rulekta
+perforator
+shurupovert
+otvertka
+ombir
+payvand apparati
+bo'yoq valigi
+suvoq
+laminat
+linoleum
+oboy
+shifer
+cherepitsa
+tunuka
+armatura
+omoch
+chalg'i
+g'aram
+jilov
+qamchi
+santimetr lenta
+to'g'nag'ich
+palitra
+shtativ
+obyektiv
+kompressor
+shina
+moy
+akkumulyator
+posilka
+jo'natma
+kuler
+kserokopiya
+faks
+ish stoli
+aylanuvchi stul
+yig'ilish
+kabinet
+kassa apparati
+shtrix kod
+plastik karta
+terminal
+qaytim
+savdo aravachasi
+narx yorlig'i
+chegirma
+aksiya
+bankomat
+kredit
+dollar
+so'm
+intervyu
+yangilik
+reportaj
+diktofon
+langar
+yelkan
+paluba
+kayuta
+trap
+qutqaruv halqasi
+qutqaruv jileti
+qarmoq
+to'r
+xo'rak
+po'kak
+miltiq
+tuzoq
+bog' qaychisi
+sug'orgich
+kirka
+shaxta
+kod
+dastur
+kabel
+vilka
+elektr hisoblagich
+transformator
+elektr ustuni
+simyog'och
+kanalizatsiya
+vantuz
+axlat qopi
+axlat qutisi
+ish kiyimi
+smena
+tungi smena
+avtomobil
+jip
+sport mashinasi
+poyga mashinasi
+politsiya mashinasi
+o't o'chirish mashinasi
+axlat mashinasi
+qor tozalash mashinasi
+yo'l katogi
+buldozer
+yuklagich
+samosval
+fura
+tirkama
+evakuator
+marshrutka
+mikroavtobus
+ikki qavatli avtobus
+maktab avtobusi
+pikap
+kabriolet
+retro mashina
+damas
+matiz
+neksiya
+kobalt
+lasetti
+malibu
+elektromobil
+elektr samokat
+giroskuter
+kvadrotsikl
+moped
+uch g'ildirakli velosiped
+ot arava
+fayton
+karvon
+paxta terish mashinasi
+elektrichka
+tezyurar poyezd
+afrosiyob
+parovoz
+teplovoz
+lokomotiv
+vagon
+kupe
+platskart
+yuk poyezdi
+vagon-restoran
+temir yo'l
+rels
+shpal
+perron
+shlagbaum
+tunnel
+depo
+osma yo'l
+metro bekati
+eskalator
+turniket
+transport kartasi
+uchish-qo'nish yo'lagi
+parrak
+bagaj
+bagaj lentasi
+pasport nazorati
+bojxona
+kutish zali
+saqlash kamerasi
+metall detektor
+reys
+tablo
+parvoz
+qora quti
+dispetcherlik minorasi
+aviakompaniya
+uchuvchi kabinasi
+deltaplan
+paraplan
+kosmik kema
+kosmik stansiya
+kosmodrom
+parom
+kater
+motorli qayiq
+rezina qayiq
+sol
+suv velosipedi
+suv mototsikli
+yelkanli kema
+qaroqchilar kemasi
+yuk kemasi
+harbiy kema
+tanker
+muzyorar
+titanik
+avtomagistral
+trassa
+chorraha
+aylanma yo'l
+yer osti o'tish joyi
+piyodalar ko'prigi
+estakada
+trotuar
+bordyur
+yo'l chizig'i
+yo'l chirog'i
+qizil chiroq
+yashil chiroq
+yo'l konusi
+stop belgisi
+tezlik cheklovi
+yotgan politsiyachi
+radar
+yo'l kamerasi
+haydovchilik guvohnomasi
+texpasport
+avtomaktab
+avariya
+to'qnashuv
+zapaska
+zapravka
+propan
+dizel
+avtoturargoh
+avtobus bekati
+avtovokzal
+velosiped yo'lagi
+piyodalar ko'chasi
+boshi berk ko'cha
+bir tomonlama yo'l
+yo'l ta'miri
+asfalt
+tuproq yo'l
+tog' yo'li
+yo'l harakati qoidalari
+yo'l ko'rsatkichi
+yo'lkira
+harakat jadvali
+burilish
+poyga
+fara
+bamper
+kapot
+bagajnik
+xavfsizlik kamari
+tormoz
+gaz pedali
+spidometr
+dvornik
+signal
+benzin baki
+disk
+avtomagnitola
+havo yostiqchasi
+lyuk
+avariya chirog'i
+burilish chirog'i
+davlat raqami
+tonirovka
+avtoservis
+avtomoyka
+vulkanizatsiya
+avtosalon
+mashina bozori
+ehtiyot qism
+smart soat
+simsiz naushnik
+pauerbank
+zaryad
+sim karta
+chexol
+himoya oynasi
+ekran
+sensor ekran
+qo'ng'iroq
+qo'ng'iroq ohangi
+javobsiz qo'ng'iroq
+telefon raqami
+ovozli xabar
+xabar
+tugmali telefon
+telegram
+instagram
+tiktok
+youtube
+google
+whatsapp
+facebook
+ijtimoiy tarmoq
+messenjer
+mobil ilova
+ilova
+kanal
+chat
+obunachi
+layk
+post
+storis
+hashteg
+avatar
+profil
+akkaunt
+login
+spam
+antivirus
+xaker
+bot
+gif
+mem
+skrinshot
+video
+jonli efir
+strim
+podkast
+blog
+onlayn do'kon
+yetkazib berish
+qr kod
+pin-kod
+sayt
+brauzer
+qidiruv tizimi
+yuklab olish
+yangilanish
+blyutuz
+modem
+router
+mobil internet
+uyali aloqa
+aloqa minorasi
+balans
+onlayn dars
+onlayn o'yin
+elektron to'lov
+sun'iy intellekt
+tizimli blok
+protsessor
+videokarta
+qattiq disk
+xotira kartasi
+veb-kamera
+sichqoncha gilamchasi
+kursor
+fayl
+fon rasmi
+ikonka
+kompyuter o'yini
+kompyuter klubi
+internet kafe
+geymer
+tetris
+kartridj
+kofemashina
+aerogril
+havo namlagich
+havo tozalagich
+elektr ustara
+soch to'g'rilagich
+taymer
+magnitofon
+pleyer
+kasseta
+plastinka
+patefon
+sputnik antenna
+smart televizor
+videokamera
+kuzatuv kamerasi
+elektron qulf
+aqlli uy
+aqlli kolonka
+lazer
+elektron kitob
+o'yin avtomati
+savdo avtomati
+generator
+stabilizator
+kuchaytirgich
+studiya
+elektron navbat
+talon
+avtomatik eshik
+bino
+zal
+shahar markazi
+maydon
+xiyobon
+bulvar
+xonadon
+villa
+kottej
+chayla
+o'tov
+loy uy
+ijara uy
+hostel
+biznes markaz
+savdo markazi
+univermag
+oziq-ovqat do'koni
+kiyim do'koni
+poyabzal do'koni
+gul do'koni
+kitob do'koni
+o'yinchoq do'koni
+telefon do'koni
+go'sht do'koni
+mebel do'koni
+zargarlik do'koni
+sport do'koni
+maishiy texnika do'koni
+uy hayvonlari do'koni
+optika
+kiosk
+rasta
+peshtaxta
+vitrina
+lombard
+dehqon bozori
+buyum bozori
+mol bozori
+qurilish bozori
+yarmarka
+ko'rgazma
+somsaxona
+kabobxona
+qahvaxona
+pitseriya
+klinika
+kurort
+reanimatsiya
+operatsiya xonasi
+tish klinikasi
+go'zallik saloni
+litsey
+kollej
+texnikum
+akademiya
+institut
+musiqa maktabi
+sport maktabi
+aktlar zali
+o'qituvchilar xonasi
+direktor xonasi
+maktab hovlisi
+o'qish zali
+yasli
+madaniyat saroyi
+konsert zali
+filarmoniya
+san'at galereyasi
+planetariy
+delfinariy
+botanika bog'i
+istirohat bog'i
+sport saroyi
+muz saroyi
+tribuna
+hokimiyat
+elchixona
+vazirlik
+soliq idorasi
+politsiya bo'limi
+yong'in bo'limi
+harbiy qism
+kazarma
+chegara posti
+nazorat punkti
+arxiv
+pasport stoli
+zags
+televideniye
+telekanal
+telestudiya
+teleminora
+soat minorasi
+ustaxona
+qurilish maydoni
+qurilish
+ta'mir
+neft qudug'i
+elektr stansiyasi
+suv ombori
+to'g'on
+suv minorasi
+chiqindixona
+kimyoviy tozalash
+fotostudiya
+bolalar maydonchasi
+sport maydonchasi
+futbol maydoni
+tennis korti
+muz maydoni
+ipodrom
+charxpalak
+karusel
+arka
+gumbaz
+peshtoq
+ustun
+eski shahar
+manzil
+uy raqami
+dam olish maskani
+bolalar oromgohi
+guzar
+dala
+yaylov
+paxtazor
+qo'tan
+oxur
+it uychasi
+o'choqboshi
+ish xonasi
+kiyinish xonasi
+vanna xonasi
+koridor
+zina maydonchasi
+kirish eshigi
+qavat
+shift
+burchak
+darcha
+to'siq
+majlislar zali
+
+# Yangi: sport, o'yin, san'at, bayram, tabiat
+sport
+stol tennisi
+badminton
+gandbol
+suv polosi
+beysbol
+kriket
+ot sporti
+ot minish
+velosport
+avtopoyga
+kikboksing
+erkin kurash
+belbog'li kurash
+sambo
+kung-fu
+qilichbozlik
+o'q otish
+nayza uloqtirish
+disk uloqtirish
+yadro itqitish
+uzunlikka sakrash
+balandlikka sakrash
+to'siqli yugurish
+sprint
+yengil atletika
+alpinizm
+qoyaga tirmashish
+serfing
+suvga sakrash
+eshkak eshish
+suv chang'isi
+snoubord
+aerobika
+bodibilding
+armrestling
+mini-futbol
+plyaj voleyboli
+kibersport
+parkur
+musobaqa
+turnir
+chempionat
+jahon chempionati
+chempionlar ligasi
+final
+yarim final
+chorak final
+durang
+ochko
+taym
+qo'shimcha vaqt
+jarima zarbasi
+burchak zarbasi
+jarima maydoni
+avtogol
+nokaut
+raund
+oltin medal
+shohsupa
+sovrin
+jamoa
+terma jamoa
+olimpiya olovi
+olimpiya halqalari
+start
+marra
+mashq
+darvozabon
+himoyachi
+hujumchi
+yarim himoyachi
+to'purar
+tennischi
+suzuvchi
+yuguruvchi
+chang'ichi
+chavandoz
+gimnast
+shtangachi
+basketbolchi
+voleybolchi
+xokkeychi
+karatechi
+futbol to'pi
+tennis to'pi
+voleybol to'ri
+basketbol halqasi
+volan
+shayba
+konki
+boks qo'lqopi
+kimono
+qora belbog'
+sport kostyumi
+sport formasi
+butsi
+trenajyor
+yugurish yo'lakchasi
+velotrenajyor
+turnik
+gimnastika lentasi
+nayza
+uzangi
+tramplin
+to'p tepmoq
+gol urmoq
+pas bermoq
+turnikda tortilmoq
+real madrid
+messi
+ronaldu
+muhammad ali
+pele
+oq terak ko'k terak
+lanka
+tosh-qaychi-qog'oz
+qo'g'irchoq uyi
+lego
+boshqotirma
+yo-yo
+pildiroq
+spinner
+barbi
+matryoshka
+o'yinchoq poyezd
+suv to'pponchasi
+sopqon
+shaqildoq
+qog'oz kema
+qog'oz samolyot
+qor to'pi
+qor odam yasamoq
+varrak uchirmoq
+chana uchmoq
+qarta
+durak
+zar
+monopoliya
+loto
+krestik-nolik
+dengiz jangi
+mafiya
+viktorina
+krossvord
+sudoku
+shaxmat taxtasi
+video o'yin
+super mario
+personaj
+bonus
+qumdon
+sirg'anchiq
+o'yin maydonchasi
+musiqa
+kuy
+ashula
+ohang
+nota
+qo'shiq matni
+xalq qo'shig'i
+klassik musiqa
+lapar
+yalla
+shashmaqom
+alla
+yor-yor
+marsh
+estrada
+rep
+rok
+jaz
+nog'ora
+do'mbira
+qo'shnay
+fleyta
+klarnet
+violonchel
+ksilofon
+metallofon
+royal
+elektrogitara
+grammofon
+pleer
+qo'shiqchi
+musiqachi
+repper
+pianist
+ansambl
+xor
+duet
+gastrol
+avtograf
+dirijyor tayoqchasi
+karnay-surnay
+lazgi
+andijon polkasi
+tango
+vals
+breykdans
+gitara chalmoq
+doira chalmoq
+naqsh
+so'zana
+miniatyura
+portret
+manzara
+galereya
+graffiti
+mozaika
+kulolchilik
+sopol
+chinni
+loy
+haykalcha
+origami
+karikatura
+komiks
+fotosurat
+xattotlik
+ganch
+koshin
+bezak
+mona liza
+kino yulduzi
+bosh rol
+kadr
+ssenariy
+kaskadyor
+grim
+dublyaj
+subtitr
+premyera
+oskar
+qizil gilam
+kinofestival
+boshlovchi
+ko'rsatuv
+ob-havo
+efir
+qo'rqinchli film
+komediya
+drama
+jangari film
+fantastika
+hujjatli film
+hind kinosi
+turk seriali
+koreys seriali
+anime
+shou
+tanlov
+obuna bo'lmoq
+kino ko'rmoq
+kanal almashtirmoq
+multfilm qahramoni
+gollivud
+alpomish
+barchinoy
+nasriddin afandi
+zumrad va qimmat
+kolobok
+shrek
+tom va jerri
+go'ro'g'li
+to'maris
+shiroq
+jaloliddin manguberdi
+ibn sino
+mirzo ulug'bek
+alisher navoiy
+zahiriddin bobur
+al-xorazmiy
+farhod va shirin
+layli va majnun
+tohir va zuhra
+yalmog'iz kampir
+semurg'
+humo qushi
+qanotli ot
+uch og'ayni botirlar
+zolushka
+billur tufli
+qizil qalpoqcha
+qor malikasi
+suv parisi
+sehrli ko'zgu
+zaharli olma
+gnom
+dyuymovochka
+buratino
+chipollino
+cheburashka
+doktor aybolit
+vinni pux
+karlson
+mikki maus
+spanch bob
+betmen
+supermen
+o'rgimchak odam
+temir odam
+garri potter
+aladdin
+ali bobo
+sindbod
+xottabich
+masha va ayiq
+luntik
+qirol sher
+minion
+kung-fu panda
+nindzya
+pokemon
+pikachu
+maugli
+tarzan
+robin gud
+musketyor
+zorro
+piter pen
+bremen musiqachilari
+mister bin
+charli chaplin
+albert eynshteyn
+yuriy gagarin
+afsun
+bayram
+dam olish kuni
+mustaqillik kuni
+xotin-qizlar bayrami
+o'qituvchilar kuni
+bolalar kuni
+hosil bayrami
+yangi yil archasi
+yangi yil kechasi
+archa bezamoq
+konfetti
+petarda
+bengal olovi
+bayram qalpog'i
+bayroqcha
+tabrik
+tilak
+sovg'a ochmoq
+sham yoqmoq
+shar uchirmoq
+mehmon kutmoq
+bayram dasturxoni
+sayl
+bazm
+festival
+parad
+tantana
+yubiley
+maskarad
+mehmondorchilik
+nikoh to'yi
+unashtiruv
+kelin-kuyov
+kelin salom
+beshik to'yi
+qiz bazmi
+chimildiq
+sep
+sarpo
+to'yona
+to'y karvoni
+nahor oshi
+kortej
+fokus
+piknik
+oromgoh
+ekskursiya
+uyqu xaltasi
+ayoz
+qirov
+izg'irin
+jazirama
+shabada
+dovul
+quyun
+tornado
+to'fon
+tsunami
+qor ko'chkisi
+sel
+qurg'oqchilik
+chang bo'roni
+qum bo'roni
+qor parchasi
+tomchi
+quyosh nuri
+oy nuri
+quyosh chiqishi
+quyosh botishi
+shafaq
+ufq
+ertalab
+kunduz
+kechqurun
+yarim tun
+quyosh soati
+toza havo
+yomg'ir yog'moq
+qor yog'moq
+shamol esmoq
+muzlamoq
+erimoq
+quyosh urishi
+quyoshda toblanmoq
+qum qasr
+shimol
+janub
+sharq
+g'arb
+hafta
+yil
+asr
+kabisa yili
+yanvar
+fevral
+mart
+aprel
+may
+iyun
+iyul
+avgust
+sentyabr
+oktyabr
+noyabr
+dekabr
+dushanba
+seshanba
+chorshanba
+payshanba
+juma
+shanba
+yakshanba
+adir
+jarlik
+dara
+kanyon
+cho'qqi
+tog' etagi
+soy
+ko'lmak
+to'lqin
+girdob
+yarim orol
+bo'g'oz
+ko'rfaz
+voha
+sahro
+dasht
+tundra
+tayga
+savanna
+tropik o'rmon
+aysberg
+lava
+krater
+geyzer
+tuproq
+balchiq
+marmar
+kristall
+neft
+tabiiy gaz
+qo'riqxona
+lolazor
+boychechak
+qoqi
+daraxt ekmoq
+tog'ga chiqmoq
+yulduz sanamoq
+koinot
+galaktika
+somon yo'li
+quyosh tizimi
+qora tuynuk
+meteorit
+uchar yulduz
+asteroid
+yulduz turkumi
+yetti qaroqchi
+qutb yulduzi
+to'lin oy
+yarim oy
+mars
+venera
+yupiter
+saturn
+merkuriy
+neptun
+pluton
+orbita
+skafandr
+vaznsizlik
+ekvator
+shimoliy qutb
+janubiy qutb
+arktika
+yevropa
+osiyo
+qirg'iziston
+tojikiston
+turkmaniston
+ozarbayjon
+afg'oniston
+eron
+pokiston
+saudiya arabistoni
+qatar
+ispaniya
+portugaliya
+gollandiya
+belgiya
+shveytsariya
+avstriya
+polsha
+ukraina
+belarus
+gruziya
+armaniston
+gretsiya
+norvegiya
+shvetsiya
+finlyandiya
+daniya
+chexiya
+vengriya
+bolgariya
+kanada
+meksika
+argentina
+kuba
+avstraliya
+yangi zelandiya
+indoneziya
+tailand
+vyetnam
+malayziya
+singapur
+mo'g'uliston
+marokash
+nigeriya
+keniya
+madagaskar
+maldiv orollari
+gavayi
+bali
+grenlandiya
+nukus
+qarshi
+termiz
+jizzax
+guliston
+urganch
+qo'qon
+marg'ilon
+chirchiq
+olmaliq
+angren
+shahrisabz
+zomin
+chimyon
+chorvoq
+beldersoy
+shohimardon
+boysun
+g'ijduvon
+rishton
+chust
+mo'ynoq
+xorazm
+qoraqalpog'iston
+surxondaryo
+qashqadaryo
+sirdaryo
+amudaryo
+zarafshon
+aydarko'l
+astana
+olmaota
+bishkek
+ashxobod
+boku
+tbilisi
+sankt-peterburg
+istanbul
+antalya
+qohira
+pekin
+tokio
+seul
+dehli
+gonkong
+nyu-york
+rio-de-janeyro
+rim
+venetsiya
+milan
+berlin
+madrid
+barselona
+amsterdam
+praga
+manchester
+liverpul
+shohi zinda
+go'ri amir
+bibixonim
+ark qal'asi
+minorai kalon
+ichan qal'a
+kalta minor
+ulug'bek rasadxonasi
+amir temur xiyoboni
+mustaqillik maydoni
+piza minorasi
+kolizey
+big ben
+toj mahal
+burj xalifa
+sfinks
+luvr
+disneylend
+bermud uchburchagi
+niagara sharsharasi
+everest
+himoloy
+pomir
+alp tog'lari
+kavkaz
+sahroi kabir
+nil daryosi
+amazonka
+qizilqum
+qoraqum
+issiqko'l
+baykal
+kaspiy dengizi
+qora dengiz
+qizil dengiz
+o'rta yer dengizi
+tinch okeani
+atlantika okeani
+hind okeani
+shimoliy muz okeani
+chempionlik kamari
+kamonchi
+paralimpiada
+futbol klubi
+sinoptik
+shaxmat soati
+stol o'yini
+tanga tashlash
+tez aytish
+mobil o'yin
+o'yinchoq askar
+kaleydoskop
+jonglyor
+pantomima
+soya teatri
+stend-ap
+olqish
+diskoteka
+tarona
+klavish
+skripka kaliti
+kulol charxi
+kinozal
+kino chiptasi
+kinokamera
+fotosessiya
+dekoratsiya
+yovuz qahramon
+kichkina shahzoda
+gulliver
+robinzon kruzo
+sherlok xolms
+romeo va juletta
+alisa mo'jizalar mamlakatida
+shum bola
+o'tkan kunlar
+ming bir kecha
+qurbaqa malika
+etikli mushuk
+xunuk o'rdakcha
+uch tilak
+jeyms bond
+yulduzli urushlar
+terminator
+rembo
+jeki chan
+shohruh xon
+nil armstrong
+sovg'a qutisi
+milliy libos
+qor qal'asi
+muz haykali
+so'qmoq
+qishki uyqu
+pishiqchilik
+paxta terimi
+shamol tegirmoni
+dengiz bo'yi
+dengiz tubi
+marjon rifi
+changalzor
+qamishzor
+to'qay
+tabiat
+yovvoyi tabiat
+tog' tizmasi
+farg'ona vodiysi
+shotlandiya
+irlandiya
+islandiya
+serbiya
+xorvatiya
+kipr
+jazoir
+tunis
+efiopiya
+janubiy afrika
+kolumbiya
+peru
+chili
+urugvay
+yamayka
+filippin
+nepal
+shri-lanka
+bangladesh
+sochi
+minsk
+varshava
+budapesht
+afina
+lissabon
+myunxen
+jeneva
+sidney
+toronto
+chikago
+los-anjeles
+mayami
+mumbay
+shanxay
+anqara
+tehron
+xo'jand
+o'sh
+asaka
+oqsaroy
+labi hovuz
+chor minor
+sharq taronalari
+amir temur haykali
+kilimanjaro
+fudziyama
+o'lik dengiz
+panama kanali
+dunay
+temza
+volga
+
+# Yangi: harakatlar va vaziyatlar
+erta turish
+kech yotish
+uxlab qolish
+budilnik chalinishi
+kerishish
+yuz yuvish
+qo'l yuvish
+oyoq yuvish
+soch yuvish
+soch quritish
+soch o'rish
+soch bo'yash
+dush qabul qilish
+issiq vanna
+sovuq dush
+g'arg'ara qilish
+og'iz chayish
+atir sepish
+krem surtish
+pardoz qilish
+pomada surtish
+tirnoq bo'yash
+qosh terish
+kiyim almashtirish
+kiyim o'lchab ko'rish
+galstuk bog'lash
+ro'mol o'rash
+bog'ich bog'lash
+poyabzal kiyish
+poyabzal yechish
+poyabzal tozalash
+ko'zoynak taqish
+ko'zoynak artish
+soat taqish
+uzuk taqish
+ko'zguga qarash
+nonushta qilish
+tushlik qilish
+dori ichish
+eshik qulflash
+kunduzgi uyqu
+uyqusida yurish
+uyqusida gapirish
+o'rin yig'ish
+o'rin solish
+xona yig'ishtirish
+chang artish
+deraza artish
+gilam qoqish
+gilam yuvish
+ko'rpa qoqish
+ko'rpa qavish
+ko'rpacha yozish
+choyshab almashtirish
+yostiq jangi
+parda osish
+parda tortish
+deraza ochish
+mebel tashish
+mebel yig'ish
+devor bo'yash
+mix qoqish
+lampochka almashtirish
+kran tuzatish
+kran oqishi
+uyni suv bosishi
+tomdan suv tomishi
+konditsioner yoqish
+pech yoqish
+chiroq yoqish
+televizor ko'rish
+kanal almashtirish
+pult qidirish
+axlat chiqarish
+kiyim taxlash
+kiyim tikish
+tugma qadash
+tugma uzilishi
+ignaga ip o'tkazish
+paypoq yamash
+gul sug'orish
+qor kurash
+o'tin yorish
+suv tashish
+quduqdan suv tortish
+tugun yechish
+dasturxon yozish
+dasturxon yig'ish
+stol artish
+idish quritish
+sabzi to'g'rash
+piyoz archish
+kartoshka archish
+kartoshka qovurish
+kartoshka qazish
+tuxum qovurish
+tuxum chaqish
+sut qaynatish
+suv qaynatish
+choy quyish
+non ushatish
+qiyma qilish
+somsa yopish
+manti tugish
+chuchvara tugish
+xamir yoyish
+qozon osish
+samovar qo'yish
+tort pishirish
+shashlik pishirish
+sumalak pishirish
+ovqat isitish
+ovqat kuydirish
+ovqat tatib ko'rish
+tuz sepish
+salat tayyorlash
+meva yuvish
+baliq tozalash
+guruch yuvish
+un elash
+bodring tuzlash
+murabbo qaynatish
+qatiq ivitish
+konserva ochish
+tarvuz tanlash
+tarvuz so'yish
+qovun so'yish
+banan archish
+mandarin archish
+yong'oq chaqish
+pista chaqish
+muzqaymoq yalash
+saqich chaynash
+osh suzish
+sut to'kilishi
+choy to'kilishi
+piyola sindirish
+ovqat buyurtma qilish
+ovqat yetkazib berish
+avtobus kutish
+avtobusni o'tkazib yuborish
+avtobusda tik turish
+bekatdan o'tib ketish
+taksi to'xtatish
+metroga tushish
+poyezdga chiqish
+samolyotda uchish
+samolyot qo'nishi
+yo'l kesib o'tish
+yo'l so'rash
+yo'lda adashish
+xarita ko'rish
+chipta tekshirish
+yuk topshirish
+chamadon yig'ish
+joy bo'shatish
+joy berish
+mashina yuvish
+mashina buzilishi
+benzin quyish
+g'ildirak almashtirish
+g'ildirak teshilishi
+signal chalish
+qizil chiroqda to'xtash
+tuya minish
+qayiq haydash
+samokat haydash
+mototsikl haydash
+traktor haydash
+konkida uchish
+chana uchish
+parashyutdan sakrash
+zinadan chiqish
+piyoda yurish
+yalangoyoq yurish
+oyoq uchida yurish
+orqaga yurish
+qo'lda yurish
+bir oyoqda turish
+muvozanat saqlash
+uzoq yo'l
+tor ko'cha
+doskaga chiqish
+qo'l ko'tarish
+kitob o'qish
+gazeta o'qish
+ovoz chiqarib o'qish
+she'r yodlash
+ko'chirib olish
+shpargalka yozish
+darsga kechikish
+darsdan qochish
+so'nggi qo'ng'iroq
+ota-onalar majlisi
+sinfdoshlar uchrashuvi
+ikki baho
+besh baho
+test yechish
+masala yechish
+diktant yozish
+insho yozish
+rasm chizish
+qalam uchlash
+kitob varaqlash
+barmoq bilan sanash
+navbatchilik
+imtihondan yiqilish
+universitetga kirish
+til o'rganish
+ishga borish
+ishga kechikish
+ishdan bo'shash
+ish izlash
+ish suhbati
+xizmat safari
+hisobot yozish
+kompyuterda ishlash
+birinchi maosh
+oylik kuni
+bozor kuni
+pul sanash
+pul yechish
+pul yig'ish
+pul topib olish
+qarz olish
+qarz qaytarish
+kommunal to'lov
+narx so'rash
+savdolashish
+bozor qilish
+qaytim olish
+posilka olish
+kuryer kutish
+hamyon o'g'irlanishi
+telefon zaryadlash
+zaryad tugashi
+ekran sinishi
+internet uzilishi
+parolni unutish
+telefonni unutish
+kalitsiz qolish
+raqam terish
+noto'g'ri raqam
+telefonda gaplashish
+sms yozish
+stiker yuborish
+layk bosish
+izoh yozish
+obuna bo'lish
+video ko'rish
+video olish
+musiqa tinglash
+naushnik taqish
+mehmonga borish
+kutilmagan mehmon
+mehmon kuzatish
+kutib olish
+qo'shnidan tuz so'rash
+sovg'a ochish
+sovg'a o'rash
+gul dastasi
+tabriklash
+kechirim so'rash
+rahmat aytish
+va'da berish
+sir saqlash
+yordam so'rash
+ta'zim qilish
+yelkaga qoqish
+bosh silash
+quchoq ochish
+yelkaga mindirish
+quloq cho'zish
+arazlash
+erkalanish
+alla aytish
+ertak aytish
+beshik tebratish
+bola uxlatish
+yo'rgaklash
+chaqaloq cho'miltirish
+barmoq so'rish
+tish chiqishi
+ilk qadam
+birinchi uchrashuv
+uylanish
+turmushga chiqish
+yangi kelin
+beshik to'y
+to'y korteji
+oilaviy surat
+katta oila
+shar shishirish
+sham yoqish
+archa bezash
+salyut otish
+qor o'ynash
+syurpriz
+lenta kesish
+sahnaga chiqish
+avtograf berish
+intervyu berish
+lotereya yutish
+ayollar bayrami
+rasm ko'rgazmasi
+ta'tilga chiqish
+qishki ta'til
+yozgi ta'til
+dengizga borish
+lagerga borish
+sayr qilish
+sayil
+kinoga borish
+teatrga borish
+choyxonada o'tirish
+dengiz suvi
+dengiz to'lqini
+tog'ga chiqish
+chodirda tunash
+qo'ziqorin terish
+chig'anoq terish
+paxta terish
+quyoshda toblanish
+quyoshda kuyish
+soyada o'tirish
+yelpinish
+suvga sho'ng'ish
+suv sachratish
+suvda tosh sakratish
+qumga ko'milish
+varrak uchirish
+dron uchirish
+qog'oz qayiq
+pazl yig'ish
+krossvord yechish
+karta o'ynash
+marka yig'ish
+tanga yig'ish
+kashta tikish
+gilam to'qish
+paypoq to'qish
+arg'imchoq uchish
+daraxtga chiqish
+tomga chiqish
+devordan oshish
+tosh otish
+lanka tepish
+qopda sakrash
+oq terakmi ko'k terak
+bilak kurashi
+mashina poygasi
+gitara chalish
+doira chalish
+pianino chalish
+karnay chalish
+robot raqsi
+lazgi raqsi
+vals raqsi
+to'p tepish
+gol urish
+bosh bilan urish
+hakam hushtagi
+futbol o'yini
+sport musobaqasi
+kurash tushish
+marraga yetish
+birinchi o'rin
+kubok ko'tarish
+turnikda tortilish
+o'tirib turish
+shtanga ko'tarish
+ertalabki badantarbiya
+shpagat
+umbaloq oshish
+salto
+sport kiyimi
+qizarib ketish
+sevinish
+zerikish
+hayajonlanish
+xavotirlanish
+jahl chiqishi
+achinish
+cho'chish
+dovdirash
+mudrash
+uyqusiz tun
+shirin uyqu
+yomon tush
+burun bitishi
+ovoz bo'g'ilishi
+burun qonashi
+oyoq uvishishi
+oyoq chiqishi
+qo'l kuyishi
+barmoq kesilishi
+chivin chaqishi
+ari chaqishi
+hushdan ketish
+qorin quldirashi
+hansirash
+chuqur nafas olish
+nafasni ushlash
+burun qoqish
+tirnoq tishlash
+lab tishlash
+tish qisirlatish
+barmoq qisirlatish
+qosh chimirish
+yelka qisish
+bosh irg'ash
+barmoq bilan ko'rsatish
+barmoq o'qtalish
+musht ko'rsatish
+tilni chiqarish
+qo'l qovushtirish
+oyoq chalishtirish
+chordana qurish
+cho'nqayish
+yonboshlash
+chalqancha yotish
+engashish
+o'rnidan turish
+oqsoqlanish
+dumalash
+qoqilish
+mo'ralash
+poylab turish
+alanglash
+tikilib qarash
+ko'z olaytirish
+ko'z pirpiratish
+ko'z qamashishi
+ko'zni ishqalash
+yuzni berkitish
+quloqni berkitish
+burunni berkitish
+soqol silash
+mo'ylov burash
+cho'ntak kovlash
+taslim bo'lish
+xirgoyi qilish
+yomon hid
+ukol qilish
+qon topshirish
+bosim o'lchash
+harorat o'lchash
+yarani bog'lash
+tish oldirish
+tez yordam chaqirish
+shifokor ko'rigi
+kasalxonada yotish
+singan qo'l
+ko'kargan ko'z
+yong'in o'chirish
+o'g'ri quvish
+jarima yozish
+hujjat tekshirish
+sartaroshga borish
+non sotish
+yuk ko'tarish
+g'isht terish
+uy qurish
+tom yopish
+qo'y qirqish
+sigir sog'ish
+qo'y boqish
+tuxum yig'ish
+asal yig'ish
+ariq qazish
+yer chopish
+o't o'rish
+ko'chat o'tqazish
+daraxt kesish
+hosil yig'ish
+itni sayr qildirish
+mushuk silash
+qushga don berish
+baliqqa ovqat berish
+itdan qochish
+it hurishi
+xo'roz qichqirishi
+qushlar sayrashi
+eshik g'ichirlashi
+chiroq o'chishi
+suv o'chishi
+gaz o'chishi
+liftda qolib ketish
+yomg'irda qolish
+ko'lmakka tushish
+loyga botish
+deraza sindirish
+oyna sinishi
+tiqilinch
+issiq kun
+yomg'irli kun
+qorli kun
+kuchli shamol
+dim havo
+birinchi qor
+qor erishi
+yomg'ir tomchisi
+muzlagan ko'l
+barg to'kilishi
+gul ochilishi
+tong otishi
+yashil maysa
+issiq choy
+sutli choy
+bir piyola choy
+issiq somsa
+tandir non
+bir burda non
+uy ovqati
+qaynoq suv
+sovuq suv
+achchiq qalampir
+nordon olma
+qizil olma
+chirigan olma
+shirin qovun
+katta tarvuz
+xom meva
+xom tuxum
+zaharli qo'ziqorin
+semiz mushuk
+oq kaptar
+oq ot
+qizil atirgul
+so'lgan gul
+qurigan daraxt
+qora bulut
+qora ko'zoynak
+qizil ko'ylak
+oq ko'ylak
+yangi kiyim
+yirtilgan shim
+ho'l paypoq
+teshik paypoq
+bo'sh hamyon
+og'ir sumka
+qorong'i xona
+shovqinli qo'shni
+uzun navbat
+qalin kitob
+o'tkir pichoq
+tikanli sim
+yumshoq yostiq
+eski uy
+yangi uy
+yog'och uy
+eski mashina
+yangi mashina
+qora mashina
+eski telefon
+baland bino
+baland tog'
+baland daraxt
+uzun soch
+qisqa soch
+sariq soch
+qizil burun
+kal bosh
+katta qorin
+qo'rqinchli kino
+kulgili kino
+eski do'st
+kumush medal
+bronza medal
+oltin tish
+oq bayroq
+oxirgi avtobus
+yer osti yo'li
+
+# Yangi: buyumlar, an'analar, sarguzasht
+plastik paket
+qog'oz paket
+un qopi
+tugun
+bo'xcha
+yashik
+karton quti
+gugurt qutisi
+poyabzal qutisi
+shisha banka
+konserva bankasi
+plastik idish
+bochka
+xum
+suvdon
+flakon
+konteyner
+kosmetichka
+qo'l sumkasi
+bel sumkasi
+pul qutisi
+tortma
+xurjun
+plastik
+rezina
+shoyi
+baxmal
+chit
+alyuminiy
+po'lat
+cho'yan
+bronza
+mum
+porolon
+granit
+billur
+aylana
+to'rtburchak
+romb
+oval
+trapetsiya
+beshburchak
+oltiburchak
+konus
+silindr
+spiral
+chiziq
+to'g'ri chiziq
+nuqta
+halqa
+zigzag
+yulduzcha
+yurak shakli
+yarim doira
+strelka
+to'q sariq
+havorang
+moviy
+zangori
+siyohrang
+qirmizi
+to'q ko'k
+och yashil
+qo'ng'ir
+malla
+shaffof
+yevro
+rubl
+qog'oz pul
+qalbaki pul
+chaqa
+naqd pul
+qarz
+qarzdor
+nasiya
+narx
+xarid
+xaridlar ro'yxati
+cho'ntak puli
+cho'ntak o'g'risi
+omonat
+foiz
+valyuta
+pul o'tkazmasi
+to'lov
+hisob-kitob
+baqqol
+millioner
+buyurtma
+onlayn xarid
+o'lcham
+savdolashmoq
+pul sanamoq
+pul almashtirmoq
+bozorlik qilmoq
+sovg'a o'ramoq
+tarozida tortmoq
+kiyim bozori
+bozorchi
+non do'koni
+xat
+telegramma
+pochta bo'limi
+xat tashuvchi kaptar
+yorliq
+anketa
+id karta
+jild
+e'lon
+ro'yxat
+jadval
+dril
+vint
+prujina
+ilgak
+tasma
+medalyon
+kalit teshigi
+mash'al
+shturval
+qutqaruv chambaragi
+qutqaruv qayig'i
+non sindirish
+qiz uzatish
+kelin ko'rish
+nahorgi osh
+osh tortmoq
+to'y mashinasi
+to'yboshi
+gap-gashtak
+zardo'zi
+chust pichog'i
+kavush
+beqasam
+chorpoya
+paxsa devor
+afandi
+oshiq o'yini
+oq suyak
+uzun eshak
+qiz quvdi
+kaptar uchirmoq
+ko'zboylag'ich
+ko'zmunchoq
+taxmon
+chilopchin
+chekich
+to'quv dastgohi
+qarsak
+sochqi
+to'n kiydirmoq
+dastarxon yozmoq
+choy quymoq
+qatiq ivitmoq
+ipak yo'li
+paxta guli
+yer osti yo'lagi
+ijara
+ko'chib o'tmoq
+ko'cha chirog'i
+bilbord
+chiqindi
+suv quvuri
+chuqur
+yo'l politsiyasi
+osma ko'prik
+suvenir
+yodgorlik
+bug'doy dalasi
+ekin
+hosil
+nihol
+xirmon
+chorva
+qir
+shiypon
+tovuq kataki
+inkubator
+eshak arava
+gektar
+sotix
+sigir sog'moq
+mol boqmoq
+yer haydamoq
+urug' sepmoq
+kartoshka kavlamoq
+o'tin yormoq
+oltin koni
+qaroqchilar bayrog'i
+pirat
+xazina xaritasi
+xazina sandig'i
+xazina oroli
+xazina ovchisi
+xazina qidirmoq
+sirli orol
+kema halokati
+yog'och oyoq
+superqahramon
+ko'rinmas odam
+superkuch
+kosmos
+fazo
+marslik
+yashil odamcha
+kosmosga uchmoq
+oyga qo'nmoq
+bir shoxli ot
+bo'ri odam
+yetti boshli ajdar
+ajdar tuxumi
+maxluq
+mitti
+bahodir
+pahlavon
+jangchi
+qilichboz
+o'q-yoy
+samuray
+gladiator
+faraon
+sehrli kitob
+sehrli uzuk
+ko'rinmas qalpoq
+yovuz sehrgar
+oltin tuxum
+baxt qushi
+tilsim
+vaqt mashinasi
+uchar mashina
+lazer qilich
+zindon
+xandaq
+yashirin eshik
+kashfiyotchi
+ekspeditsiya
+izquvar
+g'or odami
+atom
+kislorod
+tortishish kuchi
+yorug'lik
+aks sado
+tovush
+uchqun
+yer shari
+qutb yog'dusi
+bug'
+prizma
+mayatnik
+richag
+qazilma
+bakteriya
+elektr toki
+qaynamoq
+cho'kmoq
+daqiqa
+soniya
+lahza
+peshin
+tushlik vaqti
+shom
+kecha
+bugun
+ertaga
+indinga
+sana
+kakkuli soat
+soat mili
+kun tartibi
+o'lchov
+metr
+millimetr
+kilometr
+kilogramm
+gramm
+tonna
+litr
+gradus
+qadam
+qarich
+chorak
+yarim soat
+harorat
+tezlik
+masofa
+balandlik
+chuqurlik
+og'irlik
+uzunlik
+bo'y o'lchamoq
+o'yin kartalari
+ertak kitobi
+faxriy yorliq
+orden
+g'ilof
+pitsa qutisi
+yuk
+konfeti
+archa bezagi
+sovg'a-salom
+choychaqa
+pul yig'moq
+rang-barang
+uchar supurgi
+shisha tufli
+oltin kalit
+ertak qahramoni
+tog' cho'qqisi
+sarob
+akvalang
+eskimos
+muz uy
+nur
+ish kuni
+beshik tebratmoq
+chust do'ppi
+sirpanchiq
+sholipoya
+tut daraxti
+kurk tovuq
+sharbat siqish

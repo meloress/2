@@ -38,7 +38,8 @@ def _base(word: str) -> str:
         if ch in _LEET and any(alpha[:i]) and any(alpha[i + 1:]):  # faqat so'z ichida
             ch = _LEET[ch]
         out.append(ch)
-    s = "".join(out).replace("q", "k").replace("h", "x").replace("w", "v")
+    # "siq-" (siqmoq: siqish, limon siq) oddiy so'z - q->k uni so'kinishga aylantirmasin; so'kinish k bilan yoziladi
+    s = "".join(out).replace("siq", "sig").replace("q", "k").replace("h", "x").replace("w", "v")
     s = "".join(c for c in s if c.isalpha() and c.isascii())
     return re.sub(r"(.)\1+", r"\1", s)
 

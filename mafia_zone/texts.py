@@ -1721,37 +1721,42 @@ def mod_settings_text(s: dict, rights_ok: bool | None) -> str:
     return head + body + tail
 
 
+SETTINGS_CLOSED = "⚙️ Sozlamalar yopildi."
+
+
 # ---------- 🐊 Krokodil (crocodile.py) ----------
-CROC_ON = ("🐊 <b>Krokodil yoqildi!</b>\n\n"
+CROC_ON = ("🤫 <b>Sirli so'z yoqildi!</b>\n\n"
            "Bu guruhda endi so'z topish o'yini: boshlovchi so'zni aytmasdan tushuntiradi, qolganlar chatga yozib topadi.\n\n"
            "▶️ Boshlash: /start\n📜 Qoidalar: /rules\n🎭 Mafiyaga qaytish: /settings")
 CROC_OFF = "🎭 <b>Mafiya qaytdi!</b>\n\n🎮 Yangi o'yin: /game"
 CROC_BUSY_MAFIA = "Avval mafiya o'yini yoki ro'yxatini tugating (/stop)."
-CROC_BUSY_CROC = "Avval krokodil raundini tugating (/stop)."
-CROC_MAFIA_HERE = "🐊 Bu guruhda hozir Krokodil yoqilgan. Mafiya o'ynash uchun admin /settings → 🎮 O'yin dan almashtiradi."
-CROC_NOT_HERE = "🐊 Bu guruhda Krokodil yoqilmagan. Admin /settings → 🎮 O'yin dan yoqadi."
+CROC_BUSY_CROC = "Avval raundni tugating (/stop)."
+CROC_MAFIA_HERE = "🤫 Bu guruhda hozir Sirli so'z yoqilgan. Mafiya o'ynash uchun admin /settings → 🎮 O'yin dan almashtiradi."
+CROC_NOT_HERE = "🤫 Bu guruhda Sirli so'z yoqilmagan. Admin /settings → 🎮 O'yin dan yoqadi."
 CROC_SEE_BTN, CROC_NEXT_BTN, CROC_HOST_BTN = "👀 So'zni ko'rish", "⏭ Yangi so'z", "🖐 Boshlovchi bo'lishni xohlayman!"
 CROC_NOT_YOURS = "🙈 Bu so'z siz uchun mo'ljallanmagan!"
 CROC_ENDED = "⌛ Bu raund tugagan."
-CROC_NO_WORDS = "🐊 So'zlar ro'yxati bo'sh — bot egasi paneldan so'z qo'shishi kerak."
+CROC_NO_WORDS = "🤫 So'zlar ro'yxati bo'sh — bot egasi paneldan so'z qo'shishi kerak."
 CROC_ONLY_HOST = "🛑 Raundni faqat boshlovchi yoki guruh admini to'xtata oladi."
-CROC_NO_ROUND = "🐊 Hozir raund yo'q. Boshlash: /start"
-CROC_CHANNEL = "🐊 Kanal yoki guruh nomidan o'ynab bo'lmaydi — o'z nomingizdan yozing."
+CROC_NO_ROUND = "🤫 Hozir raund yo'q. Boshlash: /start"
+CROC_CHANNEL = "🤫 Kanal yoki guruh nomidan o'ynab bo'lmaydi — o'z nomingizdan yozing."
 CROC_PERIODS = {"d": "Bugun", "w": "Shu hafta", "m": "Shu oy", "a": "Hamma vaqt"}
 CROC_PERIOD_BTN = {"d": "Kun", "w": "Hafta", "m": "Oy", "a": "Hammasi"}
 CROC_KINDS = {"g": "🎯 Topganlar", "h": "🗣 Boshlovchilar"}
 CROC_RULES = (
-    "🐊 <b>Krokodil — qoidalar</b>\n\n"
+    "🤫 <b>Sirli so'z — qoidalar</b>\n\n"
     "1. /start bosgan odam boshlovchi bo'ladi. So'zni «👀 So'zni ko'rish» tugmasida faqat o'zi ko'radi.\n"
     "2. Boshlovchi so'zni va uning o'zagidagi so'zlarni aytmasdan tushuntiradi. So'zni yoki o'zagini yozsa, "
     "raund bekor bo'ladi va ball berilmaydi.\n"
-    "3. Qolganlar chatga taxminini yozadi — har xabarda bitta so'z. Birinchi to'g'ri yozgan g'olib bo'ladi.\n"
-    "4. G'olibda keyingi boshlovchi bo'lish uchun 5 soniya bor, keyin «🖐» tugmasini birinchi bosgan boshlovchi bo'ladi.\n"
-    "5. Raund 5 daqiqa. Topilmasa, so'z e'lon qilinadi.\n"
-    "6. «⏭ Yangi so'z» — boshlovchi so'zni xohlagancha almashtira oladi.\n\n"
+    "3. Qolganlar chatga taxminini yozadi — har xabarda bitta taxmin (qo'shimcha bilan ham bo'ladi: «olmami?»). "
+    "Birinchi to'g'ri yozgan g'olib bo'ladi; bir harf xato bo'lsa, bot 🔥 qo'yadi — juda yaqin!\n"
+    "4. Boshlovchi guruhga birinchi xabarini yozmaguncha taxminlar hisobga olinmaydi.\n"
+    "5. G'olibda keyingi boshlovchi bo'lish uchun 5 soniya bor, keyin «🖐» tugmasini birinchi bosgan boshlovchi bo'ladi.\n"
+    "6. Raund 5 daqiqa. Topilmasa, so'z e'lon qilinadi. Boshlovchi 1 daqiqa hech narsa yozmasa, raund tugaydi.\n"
+    "7. «⏭ Yangi so'z» — boshlovchi so'zni xohlagancha almashtira oladi.\n\n"
     "🏆 Topganga 1 ball, so'zi topilgan boshlovchiga 1 ball (alohida hisob). Mukofot yo'q — o'yin zavq uchun.")
 CROC_HELP = (
-    "🐊 <b>Krokodil — buyruqlar</b>\n\n"
+    "🤫 <b>Sirli so'z — buyruqlar</b>\n\n"
     "/start — yangi raund (siz boshlovchi)\n"
     "/stop — raundni to'xtatish (boshlovchi yoki admin)\n"
     "/rules — qoidalar\n"
@@ -1770,7 +1775,7 @@ def croc_round(host: str) -> str:
 def croc_word(word: str, new_host: bool = False) -> str:
     """Faqat boshlovchiga alert (oddiy matn, 200 belgigacha). «👀 So'zni ko'rish» / «⏭ Yangi so'z» - faqat so'zning
     o'zi (egasining talabi 2026-12-23); «🖐» bilan boshlovchi bo'lganda - "Siz boshlovchisiz" bilan."""
-    return f"🐊 Siz boshlovchisiz!\nSizning so'zingiz: {word}" if new_host else word
+    return f"🤫 Siz boshlovchisiz!\nSizning so'zingiz: {word}" if new_host else word
 
 
 def croc_busy(secs: int) -> str:
@@ -1794,6 +1799,11 @@ def croc_leak(host: str, word: str) -> str:
     return f"🚫 Boshlovchi {host} so'zni aytib yubordi! Raund bekor qilindi, ball berilmaydi.\nSo'z: «<b>{escape(word)}</b>» edi."
 
 
+def croc_idle(host: str, word: str) -> str:
+    return (f"💤 Boshlovchi {host} bir daqiqa hech narsa yozmadi — raund tugadi.\n"
+            f"So'z: «<b>{escape(word)}</b>» edi.")
+
+
 def croc_stopped(word: str) -> str:
     return f"🛑 Raund to'xtatildi. So'z: «<b>{escape(word)}</b>» edi.\n▶️ Yangi raund: /start"
 
@@ -1801,14 +1811,14 @@ def croc_stopped(word: str) -> str:
 def croc_board(title: str, sub: str, rows: list[str]) -> str:
     """rows - tayyor qatorlar (o'rin belgisisiz)."""
     body = "\n".join(f"{_place(i)} {r}" for i, r in enumerate(rows)) if rows else "— hali hech kim yo'q —"
-    return f"🏆 <b>Krokodil · {title}</b>\n{sub}\n\n{body}"
+    return f"🏆 <b>Sirli so'z · {title}</b>\n{sub}\n\n{body}"
 
 
 def croc_stats(name: str, st: dict) -> str:
     """name - mention() HTML; st - db.croc_stats."""
     (h1, e1, g1), (h2, e2, g2) = st["chat"], st["all"]
     place = f"\n🏅 Guruhdagi o'rni: <b>{st['place']}</b>" if st["place"] else ""
-    return (f"📊 {name} — Krokodil statistikasi\n\n"
+    return (f"📊 {name} — Sirli so'z statistikasi\n\n"
             f"<b>Shu guruhda</b>\n🗣 Boshlovchi bo'lgan: <b>{h1}</b>\n✅ Muvaffaqiyatli tushuntirgan: <b>{e1}</b>\n"
             f"🎯 Taxmin qilgan: <b>{g1}</b>{place}\n\n"
             f"<b>Barcha guruhlarda</b>\n🗣 Boshlovchi bo'lgan: <b>{h2}</b>\n✅ Muvaffaqiyatli tushuntirgan: <b>{e2}</b>\n"

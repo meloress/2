@@ -1,5 +1,7 @@
 # 🐊 Krokodil — so'z topish rejimi (dizayn)
 
+> Foydalanuvchilarga nomi: **🤫 Sirli so'z** (egasining talabi 2026-12-23). Koddagi nomlar (`crocodile`, `croc`) o'zgarmaydi.
+
 Egasining talabi 2026-12-23. Manba: egasining "Krokodil bot uchun texnik topshiriq" (PDF, repo'da emas).
 
 ## Nima uchun
@@ -23,7 +25,7 @@ faqat ball va reyting.
 - Ismi bo'sh/ko'rinmas belgilardan iborat o'yinchi «O'yinchi».
 - Reyting: topganga 1, so'zi topilgan boshlovchiga 1 (alohida), chatlar — o'ynalgan raundlar soni.
   TOP-25, davr: kun / hafta / oy / hamma vaqt (Toshkent). /rating /globalrating /chatrating /mystats.
-- So'zlar: ~1000 o'zbekcha (lotin), takrorlanmaydigan; bir chatda oxirgi 200 ta so'z qaytmaydi.
+- So'zlar: ~1000 o'zbekcha (lotin), takrorlanmaydigan; bir chatda ro'yxatdagi hamma so'z bir marta chiqmaguncha hech biri qaytmaydi (egasi 2026-12-23; avval oxirgi 200 ta edi).
   Panelda (Iqtisod, faqat egasi) ro'yxatni ko'rish/qo'shish/o'chirish.
 
 ## Qanday quriladi (A yo'li — tanlangan)

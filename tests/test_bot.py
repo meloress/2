@@ -1699,6 +1699,17 @@ def test_settings_and_denials_only_for_caller():
         cq.data = "s:close"
         await handlers.cb_settings(cq, bot)  # ❌ Yopish - xabar o'chadi
         assert bot.eph_deleted[-1] == (chat, admin, eid) and admin not in handlers.SET_EPH
+        # xabar raqamisiz kelgan callback (saqlangan raqam) va o'chmagan xabar - tugmasiz "yopildi", javob avval
+        await handlers.cmd_settings(msg, bot)
+        eid2, order = handlers.SET_EPH[admin][1], []
+        cq2 = SimpleNamespace(bot=bot, from_user=user, data="s:close", message=SimpleNamespace(chat=SimpleNamespace(id=chat)),
+                              answer=lambda *a, **k: order.append("answer") or asyncio.sleep(0))
+        async def no_delete(**kw):
+            order.append("delete")
+        bot.delete_ephemeral_message = no_delete
+        await handlers.cb_settings(cq2, bot)
+        assert order == ["answer", "delete"] and bot.eph_kb["ephemeral_message_id"] == eid2
+        assert bot.eph_kb["text"] == texts.SETTINGS_CLOSED and bot.eph_kb["reply_markup"] is None
         msg.from_user = SimpleNamespace(id=admin + 1, full_name="B", username=None)
         await handlers.cmd_stop(msg, bot)  # o'yin yo'q - faqat yozganga
         assert bot.eph[-1] == (chat, admin + 1, texts.NO_GAME_HERE)

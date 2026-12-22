@@ -375,7 +375,7 @@
     cards: ["To'lov kartalari", "K", "c-gold"],
     admin_set: ["Admin roli berildi", "A", "c-blue"], admin_remove: ["Adminlikdan olindi", "A", "c-red"],
     gift_demo: ["Sinov qutisi yuborildi", "Q", "c-gold"],
-    croc_words: ["Krokodil so'zlari", "K", "c-green"],
+    croc_words: ["Sirli so'z: so'zlar", "K", "c-green"],
     broadcast: ["E'lon yuborildi", "E", "c-blue"], broadcast_cancel: ["E'lon to'xtatildi", "E", "c-red"],
   };
   function device(ua) {  // kirish jurnali: brauzer satri o'rniga qisqa nom
@@ -1218,7 +1218,7 @@
     const lockCard = owner ? h("section", { class: "card f1" }, h("h2", { text: "💍 Para qulfi" }), skel(2, 40)) : null;
     const wordsCard = owner ? h("section", { class: "card f1" }, h("h2", { text: "🤬 So'kinish so'zlari" }), skel(3, 40)) : null;
     const testCard = owner ? h("section", { class: "card f1" }, h("h2", { text: "🧪 Sinov guruhi" }), skel(2, 40)) : null;
-    const crocCard = owner ? h("section", { class: "card f1" }, h("h2", { text: "🐊 Krokodil so'zlari" }), skel(4, 40)) : null;
+    const crocCard = owner ? h("section", { class: "card f1" }, h("h2", { text: "🤫 Sirli so'z: so'zlar" }), skel(4, 40)) : null;
     const logCard = h("section", { class: owner ? "card f1" : "card" }, h("h2", { text: "Amallar jurnali" }), skel(6, 30));
     root.append(head("Iqtisod va adminlar", owner ? "O'zgarishlar darhol kuchga kiradi — botni qayta ishga tushirish shart emas" : "Ko'rish rejimi: o'zgartirish faqat bosh admin uchun",
       owner ? resetBtn : null, owner ? saveBtn : null), err,
@@ -1485,7 +1485,7 @@
     async function loadCroc() {
       if (!crocCard) return;
       let d;
-      try { d = await api("/api/croc-words"); } catch (e) { if (alive(view)) clear(crocCard).append(h("h2", { text: "🐊 Krokodil so'zlari" }), errorCard(e, loadCroc)); return; }
+      try { d = await api("/api/croc-words"); } catch (e) { if (alive(view)) clear(crocCard).append(h("h2", { text: "🤫 Sirli so'z: so'zlar" }), errorCard(e, loadCroc)); return; }
       if (!alive(view)) return;
       const cerr = h("div", { class: "err", role: "alert" });
       const area = h("textarea", { class: "input", id: "cw", rows: 12, placeholder: "har qatorga bitta so'z yoki ibora" });
@@ -1498,7 +1498,7 @@
           toast(`Saqlandi: +${r.added} / -${r.removed}, jami ${r.words.length}`); loadCroc(); loadLog(0);
         } catch (e) { cerr.textContent = e.message; }
       }));
-      clear(crocCard).append(h("h2", { text: "🐊 Krokodil so'zlari" }),
+      clear(crocCard).append(h("h2", { text: "🤫 Sirli so'z: so'zlar" }),
         h("p", { class: "hint", text: "Boshlovchiga shu ro'yxatdan tasodifiy so'z chiqadi (guruhda oxirgi 200 tasi qaytmaydi). Har qatorga bitta so'z yoki ibora: lotin harflari, o' g' uchun oddiy apostrof. Qatorni o'chirsangiz - o'yindan chiqadi, yangi qator - qo'shiladi. Darhol ishlaydi." }),
         h("div", { class: "field" }, h("label", { for: "cw", text: `Faol so'zlar (${d.words.length} ta)` }), area), cerr, h("div", { class: "inline" }, save));
     }

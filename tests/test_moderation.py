@@ -17,7 +17,7 @@ def test_swear_found(text):
 
 
 @pytest.mark.parametrize("text", [
-    "salom hammaga", "I am here", "ahmoq emasman", "musiqa yoqadi", "sikl bo'yicha", "jalb qilish kerak",
+    "salom hammaga", "sharbat siqish", "limon siq", "siqib chiqardi", "siqdi", "сиқиш", "I am here", "ahmoq emasman", "musiqa yoqadi", "sikl bo'yicha", "jalb qilish kerak",
     "Sukhrob keldi", "Amin aka", "Aminga ayt", "skay", "kun tun ovoz", "Don va Komissar", "mafiya yutdi",
     "Комиссар проверил", "спасибо большое", "сутки прошли", "kapiz da", "harom narsa", "it mushuk", "1 2 3 4 5",
     "Jaloliddin", "Sukayna", "eballi", "debil emas", "qo'shiq aytdi", "pizza yeymiz", "subutoy",

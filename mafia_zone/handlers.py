@@ -337,13 +337,13 @@ FLAGS = ("items", "afk", "confirm", "rank_tag", "role_emoji")
 
 def settings_text(s: dict) -> str:
     lines = "\n".join(f"{label}: <b>{texts.dur(s[k])}</b>" for k, label in TIMERS.items())
-    mode = "🐊 Krokodil" if s.get("game_mode") == "croc" else "Mafiya"
+    mode = "🤫 Sirli so'z" if s.get("game_mode") == "croc" else "Mafiya"
     return f"⚙️ <b>Guruh sozlamalari</b> (keyingi o'yindan kuchga kiradi)\n\n🎮 O'yin: <b>{mode}</b>\n{lines}"
 
 
 def settings_kb(s: dict) -> Kb:
     # telefonda o'rtadagi tugma kichik: qiymat sig'maydi - u xabar matnida (settings_text), tugmada faqat nom
-    mode = "🐊 Krokodil" if s.get("game_mode") == "croc" else "Mafiya"
+    mode = "🤫 Sirli so'z" if s.get("game_mode") == "croc" else "Mafiya"
     rows = [[Btn(text=f"🎮 O'yin: {mode}", callback_data="s:mode")]]  # 🐊 Krokodil <-> Mafiya (crocodile.switch)
     rows += [[Btn(text="➖", callback_data=f"s:{k}:-"), Btn(text=label, callback_data=f"s:{k}:i"),
               Btn(text="➕", callback_data=f"s:{k}:+")] for k, label in TIMERS.items()]
@@ -441,13 +441,18 @@ async def cb_settings(cq: CallbackQuery, bot: Bot):
     parts = cq.data.split(":")
     key = parts[1]
     if key == "close":  # sozlamalar xabari o'chadi (ephemeral yoki oddiy)
-        eid = getattr(m, "ephemeral_message_id", None) or (SET_EPH.get(cq.from_user.id, (0, None))[1] if not m else None)
-        if eid:
-            await _call(bot.delete_ephemeral_message, chat_id=chat, receiver_user_id=cq.from_user.id, ephemeral_message_id=eid)
-            SET_EPH.pop(cq.from_user.id, None)
+        await _call(cq.answer)  # avval javob: o'chirish kutsa ham tugma "osilib" qolmasin
+        saved = SET_EPH.pop(cq.from_user.id, None)
+        eid = getattr(m, "ephemeral_message_id", None) or (saved[1] if saved and saved[0] == chat else None)
+        if eid:  # o'chmasa (Telegram ephemeral o'chirishni kafolatlamaydi) - tugmasiz "yopildi"
+            if not await _call(bot.delete_ephemeral_message, chat_id=chat, receiver_user_id=cq.from_user.id,
+                               ephemeral_message_id=eid):
+                await _call(bot.edit_ephemeral_message_text, chat_id=chat, receiver_user_id=cq.from_user.id,
+                            ephemeral_message_id=eid, text=texts.SETTINGS_CLOSED, reply_markup=None)
         elif m and getattr(m, "message_id", 0):
-            await _call(m.delete)
-        return await cq.answer()
+            if not await _call(m.delete):
+                await _call(m.edit_text, texts.SETTINGS_CLOSED, reply_markup=None)
+        return
     s = await db.group_settings(chat)
     if key == "mode":  # 🎮 Mafiya <-> 🐊 Krokodil: ro'yxat/o'yin yoki raund ketayotganda - yo'q
         if err := await crocodile.switch(bot, chat, s):

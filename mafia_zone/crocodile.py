@@ -9,7 +9,7 @@ import random
 import re
 import time
 import unicodedata
-from collections import Counter, defaultdict, deque
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -17,7 +17,7 @@ from aiogram import Bot, F, Router
 from aiogram.dispatcher.event.bases import UNHANDLED
 from aiogram.filters import Command, CommandObject
 from aiogram.types import (BotCommand, BotCommandScopeChat, CallbackQuery, ErrorEvent, InlineKeyboardButton as Btn,
-                           InlineKeyboardMarkup as Kb, Message)
+                           InlineKeyboardMarkup as Kb, Message, ReactionTypeEmoji)
 
 from . import db, emoji, handlers, moderation, pro, texts
 from .runner import RUNNERS, _call, edit, send, spawn
@@ -27,7 +27,7 @@ router = Router()
 
 ROUND_SEC = 300  # raund davomiyligi
 FIRST_SEC = 5  # g'olibning keyingi boshlovchi bo'lish ustunligi
-RECENT_N = 200  # bir guruhda oxirgi shuncha so'z qaytmaydi
+IDLE_SEC = 60  # boshlovchi shuncha soniya guruhga hech narsa yozmasa - raund tugaydi (status "idle")
 TOP_N = 25
 WORD_MAX = 40
 WORDS_FILE = Path(__file__).resolve().parent / "croc_words.txt"
@@ -35,7 +35,7 @@ WORDS_FILE = Path(__file__).resolve().parent / "croc_words.txt"
 CROC: set[int] = set()  # krokodil tanlangan guruhlar (qayta tayinlanmaydi: filtr shu obyektga bog'langan)
 ROUNDS: dict[int, "Round"] = {}  # guruh -> ketayotgan raund
 AFTER: dict[int, tuple[int, float]] = {}  # guruh -> (g'olib, ustunligi tugaydigan vaqt, monotonic)
-RECENT: dict[int, deque] = {}  # guruh -> oxirgi so'zlar
+RECENT: dict[int, set] = {}  # guruh -> shu aylanada chiqqan so'zlar (hammasi chiqqach tozalanadi)
 WORDS: list[str] = []  # faol so'zlar (bazadan)
 AMBIG: set[str] = set()  # apostrofsiz bir xil bo'lib qoladigan so'zlar kaliti (to'y/toy): apostrofsiz javob o'tmaydi
 _LOCKS: defaultdict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
@@ -44,7 +44,7 @@ GROUPS = F.chat.type.in_(set(GROUP_TYPES))
 ON = F.chat.id.func(CROC.__contains__)
 
 COMMANDS = [  # krokodil yoqilgan guruhning «/» menyusi (BotCommandScopeChat)
-    BotCommand(command="start", description="🐊 Yangi raund: siz boshlovchi"),
+    BotCommand(command="start", description="🤫 Yangi raund: siz boshlovchi"),
     BotCommand(command="stop", description="🛑 Raundni to'xtatish (boshlovchi yoki admin)"),
     BotCommand(command="rules", description="📜 Qoidalar", is_ephemeral=True),
     BotCommand(command="rating", description="🏆 Guruh reytingi"),
@@ -70,6 +70,9 @@ class Round:
     msg: int = 0
     task: asyncio.Task | None = None
     username: str | None = None  # ismi ko'rinmasa - @username (_mention)
+    last: float = 0.0  # boshlovchining oxirgi xabari (time.time()); 0 - raund boshlangan vaqt
+    talked: bool = False  # boshlovchi guruhga biror narsa yozdimi: yozmaguncha taxminlar hisobga olinmaydi
+    near: set = field(default_factory=set)  # 🔥 "yaqin" olgan o'yinchilar (har biriga bir marta)
 
     def left(self) -> float:
         return ROUND_SEC - (time.time() - self.started)
@@ -117,15 +120,65 @@ def key(s: str) -> str:
     return exact(s).replace("'", "")
 
 
-def matches(guess: str, word: str) -> bool:
-    """Xabar faqat so'zning o'zi bo'lsa: katta-kichik harf, bo'shliq, tinish belgisi, apostrof turi farq qilmaydi;
-    apostrofsiz yozilgani ham o'tadi (o'rik = orik), faqat apostrofsiz boshqa so'z bo'lib qolmasa (to'y/toy)."""
-    g = exact(guess)
-    if not g:
-        return False
-    if g == exact(word):
+def _verb(t: str) -> set[str]:
+    """Fe'l shakllarining o'zagi: yuvish / yuvmoq -> yuv, o'qish / o'qimoq -> o'qi. Fe'l bo'lmasa - bo'sh."""
+    out = set()
+    if t.endswith("moq") and len(t) > 4:
+        out.add(t[:-3])
+    if t.endswith("ish") and len(t) > 4:
+        out.add(t[:-3])
+    if t.endswith("sh") and len(t) > 3 and t[-3] in _VOWELS:
+        out.add(t[:-2])
+    return out
+
+
+def _tok_eq(g: str, w: str, last: bool, ambig: bool) -> bool:
+    """Bitta so'z: teng; oxirgi so'zda qo'shimcha bilan (olmalar, olmami; 3+ harfli so'zga) yoki fe'lning boshqa
+    shakli (tish yuvmoq = tish yuvish). Apostrofsiz yozilgan taxmin apostrofsiz so'zga solishtiriladi (to'y/toy
+    kabilarda - yo'q); apostrof bilan yozilgani faqat aynan o'ziga (o'lma - olma emas)."""
+    if not ambig and "'" not in g:
+        w = w.replace("'", "")
+    if g == w:
         return True
-    return "'" not in g and g == key(word) and key(word) not in AMBIG
+    if not last:
+        return False
+    if len(w) >= 3 and g.startswith(w) and _suffix_ok(g[len(w):]):
+        return True
+    return bool(_verb(g) & _verb(w))
+
+
+def matches(guess: str, word: str) -> bool:
+    """Taxmin to'g'rimi. Katta-kichik harf, bo'shliq, tinish belgisi, apostrof turi farq qilmaydi; apostrofsiz yozilgani
+    ham o'tadi (o'rik = orik), faqat apostrofsiz boshqa so'z bo'lib qolmasa (to'y/toy). Egasining talabi 2026-12-23:
+    oxirgi so'zdagi qo'shimcha (olmalar, olmami?) va fe'l shakli (yuvish/yuvmoq) ham to'g'ri; xabarda so'zdan tashqari
+    ko'pi bilan bitta so'z bo'lishi mumkin ("bu olma") - ro'yxat yozib taxmin qilib bo'lmasin."""
+    ambig = key(word) in AMBIG
+    g, w = words_of(guess), words_of(word)
+    if not g or not w:
+        return False
+    if exact(guess) == exact(word) or (not ambig and "'" not in exact(guess) and key(guess) == key(word)):
+        return True  # "o l m a", "tishyuvish"
+    if len(g) > len(w) + 1:
+        return False
+    n = len(w)
+    return any(all(_tok_eq(g[i + j], w[j], j == n - 1, ambig) for j in range(n)) for i in range(len(g) - n + 1))
+
+
+def _dist1(a: str, b: str) -> bool:
+    """Bitta harf farq qiladimi (almashgan, ortiqcha yoki tushib qolgan)."""
+    if a == b or abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) == len(b):
+        return sum(x != y for x, y in zip(a, b)) == 1
+    if len(a) > len(b):
+        a, b = b, a
+    return any(b[:i] + b[i + 1:] == a for i in range(len(b)))
+
+
+def near(guess: str, word: str) -> bool:
+    """🔥 yaqin: bitta harf xato (mushk -> mushuk). 4+ harfli so'zlarda, xabar so'zdan uzun bo'lmasa."""
+    k, g = key(word), key(guess)
+    return len(k) >= 4 and len(words_of(guess)) <= len(words_of(word)) + 1 and _dist1(g, k)
 
 
 def _suffix_ok(rest: str) -> bool:
@@ -194,13 +247,26 @@ async def load_words() -> None:
 
 
 def pick(chat: int, avoid=()) -> str:
-    """Tasodifiy so'z: guruhning oxirgi RECENT_N so'zi va shu raundda ko'rsatilganlari qaytmaydi."""
-    rec = RECENT.setdefault(chat, deque(maxlen=RECENT_N))
-    bad = set(rec) | set(avoid)
-    pool = [w for w in WORDS if w not in bad] or [w for w in WORDS if w not in avoid] or WORDS
+    """Tasodifiy so'z: ro'yxatdagi hamma so'z bir marta chiqmaguncha guruhda hech biri qaytmaydi (egasining talabi
+    2026-12-23); hammasi chiqqach aylana yangidan boshlanadi. avoid - shu raundda ko'rsatilganlar."""
+    rec = RECENT.setdefault(chat, set())
+    pool = [w for w in WORDS if w not in rec and w not in avoid]
+    if not pool:
+        rec.clear()
+        pool = [w for w in WORDS if w not in avoid] or WORDS
     w = random.choice(pool)
-    rec.append(w)
+    rec.add(w)
     return w
+
+
+def cycle(words: list[str]) -> set:
+    """Bazadagi so'zlar tarixidan (eskisidan yangisiga) joriy aylana: pick bilan bir xil qoida."""
+    rec, allw = set(), set(WORDS)
+    for w in words:
+        rec.add(w)
+        if allw <= rec:
+            rec.clear()
+    return rec
 
 
 # ---------- matn va tugmalar ----------
@@ -242,7 +308,7 @@ async def start(bot: Bot, chat, user) -> str | None:
         await db.group_settings(cid, getattr(chat, "title", "") or "", getattr(chat, "username", None) or "")
         await db.upsert_user(user.id, user.full_name, user.username)
         if cid not in RECENT:
-            RECENT[cid] = deque(await db.croc_recent(cid, RECENT_N), maxlen=RECENT_N)
+            RECENT[cid] = cycle(await db.croc_recent(cid, len(WORDS)))
         word = pick(cid)
         rid = await db.croc_start(cid, user.id, word)
         if cid not in CROC or cid in ROUNDS:  # await paytida mafiyaga almashtirildi
@@ -264,12 +330,18 @@ async def _announce(bot: Bot, r: Round) -> None:
 
 
 async def _timer(bot: Bot, r: Round) -> None:
-    await asyncio.sleep(max(0.0, r.left()))
-    await end(bot, r, "expired")
+    """Raund vaqti tugaydi (expired) yoki boshlovchi IDLE_SEC jim bo'lsa (idle) - qaysi biri oldin."""
+    while True:
+        left, idle = r.left(), (r.last or r.started) + IDLE_SEC - time.time()
+        if left <= 0:
+            return await end(bot, r, "expired")
+        if idle <= 0:
+            return await end(bot, r, "idle")
+        await asyncio.sleep(min(left, idle) + 0.05)
 
 
 async def end(bot: Bot, r: Round, status: str, winner=None) -> bool:
-    """Raund tugaydi (guessed / expired / cancelled / stopped). Birinchi chaqiruv tugatadi: tekshiruv va ROUNDS dan
+    """Raund tugaydi (guessed / expired / idle / cancelled / stopped). Birinchi chaqiruv tugatadi: tekshiruv va ROUNDS dan
     olib tashlash orasida await yo'q - bir vaqtda kelgan ikki to'g'ri javobdan faqat birinchisi g'olib."""
     if ROUNDS.get(r.chat) is not r:
         return False
@@ -286,6 +358,7 @@ async def end(bot: Bot, r: Round, status: str, winner=None) -> bool:
     host = _mention(r.host, r.host_name, r.username)
     text = {"guessed": lambda: texts.croc_guessed(_mention(winner.id, winner.full_name, winner.username), r.word),
             "expired": lambda: texts.croc_timeout(r.word), "cancelled": lambda: texts.croc_leak(host, r.word),
+            "idle": lambda: texts.croc_idle(host, r.word),
             "stopped": lambda: texts.croc_stopped(r.word)}[status]()
     await send(bot, r.chat, text, None if status == "stopped" else host_kb())
     return True
@@ -295,12 +368,20 @@ async def on_text(msg: Message, bot: Bot) -> bool:
     """Guruh xabari (handlers.on_group_message): to'g'ri javob yoki boshlovchi so'zni aytdi. True - xabar ishlandi."""
     r = ROUNDS.get(msg.chat.id)
     text = msg.text or ""
-    if not r or not text or text.startswith("/") or not _real(msg) or getattr(msg, "forward_origin", None) \
-            or getattr(msg, "via_bot", None):
+    if not r or not _real(msg) or getattr(msg, "forward_origin", None) or getattr(msg, "via_bot", None) \
+            or text.startswith("/"):
         return False
-    if msg.from_user.id == r.host:
-        return leaks(text, r.word) and await end(bot, r, "cancelled")
-    return len(text) <= 100 and matches(text, r.word) and await end(bot, r, "guessed", msg.from_user)
+    if msg.from_user.id == r.host:  # har qanday xabari (ovozli, stiker ham) - tushuntiryapti
+        r.last, r.talked = time.time(), True
+        return bool(text) and leaks(text, r.word) and await end(bot, r, "cancelled")
+    if not text or len(text) > 100 or not r.talked:  # boshlovchi hali yozmagan: so'zni lichkada aytib bo'lmasin
+        return False
+    if matches(text, r.word):
+        return await end(bot, r, "guessed", msg.from_user)
+    if msg.from_user.id not in r.near and near(text, r.word):
+        r.near.add(msg.from_user.id)
+        spawn(_call(bot.set_message_reaction, r.chat, msg.message_id, [ReactionTypeEmoji(emoji="🔥")]))
+    return False
 
 
 # ---------- o'yinni almashtirish (/settings) ----------
@@ -363,7 +444,8 @@ async def restore(bot: Bot) -> None:
         u = await db.get_user(row.host_id)
         r = ROUNDS[row.chat_id] = Round(row.id, row.chat_id, row.host_id, u.full_name if u else "", row.word,
                                         db._aware(row.started_at).timestamp(), row.changes or 0, [row.word],
-                                        row.msg_id or 0, username=u.username if u else None)
+                                        row.msg_id or 0, username=u.username if u else None,
+                                        last=time.time(), talked=True)  # qayta ishga tushdi: jimlik qaytadan
         r.task = spawn(_timer(bot, r))
     spawn(_menus(bot, sorted(CROC)))
 
