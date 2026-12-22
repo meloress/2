@@ -836,6 +836,32 @@ async def api_couple_lock_save(req: web.Request) -> web.Response:
     return ok(await _lock_view())
 
 
+# ---------- 🧪 sinov guruhlari: bot egasi uchun tarqatmada 1 s qoidasi yo'q (id'lar faqat bazada - repo ochiq) ----------
+TEST_CHATS_MAX = 5
+
+
+async def api_test_chats(req: web.Request) -> web.Response:
+    need(req, "owner")
+    return ok({"chats": sorted(config.TEST_CHATS)})
+
+
+async def api_test_chats_save(req: web.Request) -> web.Response:
+    """{"chats": "-100..\n-100.."} - butun ro'yxat almashadi. Faqat bosh admin, jurnalga yoziladi."""
+    need(req, "owner")
+    raw = (await body(req)).get("chats")
+    if not isinstance(raw, str) or len(raw) > 500:
+        raise Bad("Guruh id'lari noto'g'ri")
+    parts = [x.strip() for x in raw.replace(",", "\n").split("\n") if x.strip()]
+    if any(not x.startswith("-") or not x[1:].isdigit() for x in parts):
+        raise Bad("Guruh id'si minus bilan boshlanadigan son bo'ladi, masalan -1001234567890")
+    chats = sorted({int(x) for x in parts})
+    if len(chats) > TEST_CHATS_MAX:
+        raise Bad(f"Ko'pi bilan {TEST_CHATS_MAX} ta sinov guruhi")
+    await db.save_settings({"test_chats": chats})
+    await audit(req, "test_chats", "", f"{len(chats)} ta guruh")
+    return ok({"chats": chats})
+
+
 # ---------- 🤬 qo'shimcha so'kinish so'zlari (asosiylari moderation.py da; bular faqat bazada - repo ochiq) ----------
 BAD_WORDS_MAX = 500
 
@@ -1220,6 +1246,8 @@ def make_app() -> web.Application:
     r.add_post("/api/cards", api_cards_save)
     r.add_get("/api/couple-lock", api_couple_lock)
     r.add_post("/api/couple-lock", api_couple_lock_save)
+    r.add_get("/api/test-chats", api_test_chats)
+    r.add_post("/api/test-chats", api_test_chats_save)
     r.add_get("/api/bad-words", api_bad_words)
     r.add_post("/api/bad-words", api_bad_words_save)
     r.add_get("/api/admins", api_admins)

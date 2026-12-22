@@ -1436,6 +1436,9 @@ def _apply(key: str, value) -> None:
         config.CARDS.update({k: dict(v) for k, v in value.items() if k in ("uz", "xorij") and isinstance(v, dict)})
     elif key == "bad_words":  # panelda qo'shilgan so'kinish so'zlari (repo ochiq - faqat bazada)
         config.BAD_WORDS[:] = [str(w).strip().lower() for w in value if str(w).strip()][:500]
+    elif key == "test_chats":  # 🧪 sinov guruhlari: faqat bot egasi uchun tarqatmada CLAIM_DELAY yo'q (id'lar faqat bazada)
+        config.TEST_CHATS.clear()
+        config.TEST_CHATS.update(int(c) for c in value)
     elif key == "orders_chat":  # karta cheklari guruhi (/cheklar); None - bot egalarining shaxsiy chati
         config.ORDERS_CHAT = int(value) if value else None
     elif key == "gif_ids":  # Kun/Tun GIF'lari Telegramga bir marta yuklanadi (runner.send_gif)

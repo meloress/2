@@ -560,6 +560,40 @@ def test_fast_clicker_locked_out_of_giveaway():
     run(t())
 
 
+def test_owner_fast_click_only_in_test_chat(monkeypatch):
+    """🧪 Sinov guruhida bot egasi 1 s dan tez ham oladi; boshqa guruhda u ham, sinov guruhida boshqalar ham ololmaydi."""
+    async def t():
+        a, owner, other = BASE + 1210, BASE + 1211, BASE + 1212
+        monkeypatch.setattr(config, "ADMIN_IDS", [owner])
+        for u, money in ((a, 100), (owner, 0), (other, 0)):
+            await mkuser(u, money)
+        said = []
+
+        class Members(FakeBot):
+            async def get_chat_member(self, chat_id, uid):
+                return SimpleNamespace(status="member")
+
+        async def click(gid, uid, chat):
+            async def answer(text=None, show_alert=False):
+                said.append(text)
+            await handlers.cb_giveaway(SimpleNamespace(
+                data=f"g:{gid}", from_user=SimpleNamespace(id=uid, full_name="x", username=None), answer=answer,
+                message=SimpleNamespace(chat=SimpleNamespace(id=chat), message_id=1)), Members())
+        for chat, owner_gets in ((-77, False), (-78, True)):
+            monkeypatch.setattr(config, "TEST_CHATS", {-78})
+            m, _ = fake_msg(a)
+            await handlers.cmd_send(m, FakeBot(), SimpleNamespace(args="20 10"))
+            gid = max(handlers._shown)
+            before = await bal(owner)
+            await click(gid, owner, chat)  # darhol
+            assert (await bal(owner) == before + 10) is owner_gets
+            await click(gid, other, chat)  # sinov guruhida ham boshqalarga qoida ishlaydi
+            assert said[-1] == texts.GIVEAWAY_EARLY and await bal(other) == 0
+            if gid in handlers._refresh:
+                handlers._refresh.pop(gid).cancel()
+    run(t())
+
+
 def test_diamond_giveaway():
     """/give: olmos tarqatma - pul tarqatma bilan bir xil, faqat olmosda."""
     async def t():

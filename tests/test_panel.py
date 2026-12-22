@@ -456,6 +456,32 @@ def test_panel_bad_words():
     run(s)
 
 
+def test_panel_test_chats():
+    """🧪 Sinov guruhlari: faqat bosh admin; odamlar o'ynagan guruh ham qo'shiladi (egasining sinov guruhi); qayta yuklanadi."""
+    async def s(c):
+        hdr = {"X-CSRF": await login(c, OWNER)}
+        old = sorted(config.TEST_CHATS)
+        played = -100_777_001
+        gid = await db.create_game(played, {})  # bu guruhda boshqa odam o'ynagan
+        await db.finish_game(gid, played, "finished", "town", [(OWNER + 500, "tinch", "town", True, True)])
+        try:
+            r = await c.post("/api/test-chats", json={"chats": "-100777000, -100777000\n-100777002"}, headers=hdr)
+            assert r.status == 200 and (await r.json())["chats"] == [-100777002, -100777000]
+            for bad in [{"chats": "123"}, {"chats": "abc"}, {"chats": 5}, {"chats": "\n".join(str(-i) for i in range(1, 7))}]:
+                assert (await c.post("/api/test-chats", json=bad, headers=hdr)).status == 400, bad
+            r = await c.post("/api/test-chats", json={"chats": f"-100777000\n{played}"}, headers=hdr)
+            assert r.status == 200 and (await r.json())["chats"] == [played, -100777000]  # do'stlar o'ynagan sinov guruhi
+            config.TEST_CHATS.clear()
+            await db.load_settings()
+            assert config.TEST_CHATS == {played, -100777000}
+            mcsrf = await login(c, MOD)
+            assert (await c.get("/api/test-chats")).status == 403
+            assert (await c.post("/api/test-chats", json={"chats": ""}, headers={"X-CSRF": mcsrf})).status == 403
+        finally:
+            await db.save_settings({"test_chats": old})
+    run(s)
+
+
 def _init_data(uid: int, age: int = 0, token: str | None = None) -> str:
     """Telegram mini app initData (o'zimiz imzolaymiz, bot tokeni bilan)."""
     import hashlib, hmac, time

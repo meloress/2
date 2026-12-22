@@ -78,6 +78,7 @@ def cards() -> dict:
         c["uz"] = {"n": CARD_NUMBER}
     return c
 NEWS_URL = os.environ.get("NEWS_URL", "").strip()  # yangiliklar kanali, bo'sh bo'lsa tugma chiqmaydi
+TEST_CHATS: set[int] = set()  # 🧪 sinov guruhlari (panel, settings "test_chats"): bot egasiga 1 s qoidasi yo'q
 BAD_WORDS: list[str] = []  # panelda qo'shilgan so'kinish so'zlari (settings "bad_words"); asosiylari moderation.py da
 ORDERS_CHAT: int | None = None  # karta cheklari shu guruhga (bot egasi u yerda /cheklar yozadi); None - egalarga shaxsiy
 SHOP = {"shield": 140, "verbena": 145, "vest": 150, "doc": 190}  # dollar; vest - Qotil/Yollanma qotildan

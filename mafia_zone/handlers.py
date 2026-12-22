@@ -572,7 +572,8 @@ async def cb_giveaway(cq: CallbackQuery, bot: Bot):
     gid = int(cq.data[2:])
     me = await _user(cq)
     key = (gid, cq.from_user.id)
-    if key in _early or time.monotonic() - _shown.get(gid, 0) < config.CLAIM_DELAY:
+    tester = cq.from_user.id in config.ADMIN_IDS and cq.message.chat.id in config.TEST_CHATS  # 🧪 faqat sinov guruhida
+    if not tester and (key in _early or time.monotonic() - _shown.get(gid, 0) < config.CLAIM_DELAY):
         _early.add(key)  # keyin qayta bosib ham ololmaydi
         return await alert(cq, texts.GIVEAWAY_EARLY)
     # ochiq guruhda a'zo bo'lmagan ham xabarni ko'radi: tarqatma faqat a'zolarga (xato bo'lsa ham bermaymiz)

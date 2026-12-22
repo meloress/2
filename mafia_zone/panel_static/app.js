@@ -1216,13 +1216,14 @@
     const cardsCard = owner ? h("section", { class: "card f1" }, h("h2", { text: "To'lov kartalari" }), skel(4, 40)) : null;
     const lockCard = owner ? h("section", { class: "card f1" }, h("h2", { text: "💍 Para qulfi" }), skel(2, 40)) : null;
     const wordsCard = owner ? h("section", { class: "card f1" }, h("h2", { text: "🤬 So'kinish so'zlari" }), skel(3, 40)) : null;
+    const testCard = owner ? h("section", { class: "card f1" }, h("h2", { text: "🧪 Sinov guruhi" }), skel(2, 40)) : null;
     const logCard = h("section", { class: owner ? "card f1" : "card" }, h("h2", { text: "Amallar jurnali" }), skel(6, 30));
     root.append(head("Iqtisod va adminlar", owner ? "O'zgarishlar darhol kuchga kiradi — botni qayta ishga tushirish shart emas" : "Ko'rish rejimi: o'zgartirish faqat bosh admin uchun",
       owner ? resetBtn : null, owner ? saveBtn : null), err,
       h("div", { class: "row", style: { alignItems: "flex-start" } }, econCard, shopCard),
       h("div", { class: "row", style: { alignItems: "flex-start" } }, gemCard),
       cardsCard ? h("div", { class: "row", style: { alignItems: "flex-start" } }, cardsCard, lockCard) : null,
-      wordsCard ? h("div", { class: "row", style: { alignItems: "flex-start" } }, wordsCard) : null,
+      wordsCard ? h("div", { class: "row", style: { alignItems: "flex-start" } }, wordsCard, testCard) : null,
       h("div", { class: "row", style: { alignItems: "flex-start" } }, adminCard, logCard));
 
     let base = null;
@@ -1458,7 +1459,26 @@
         h("p", { class: "hint", text: "Asosiy o'zbekcha/ruscha lug'at botda bor. Bu yerga qo'shimcha so'zlar: har biri 3–40 harf, so'z boshi bo'yicha ushlanadi (lotin/kirill, yashirib yozilgani ham). Faqat «So'kinish → mute» yoqilgan guruhlarda ishlaydi." }),
         h("div", { class: "field" }, h("label", { for: "bw", text: `Qo'shimcha so'zlar (${d.words.length} ta)` }), area), werr, h("div", { class: "inline" }, save));
     }
-    loadEcon(); loadAdmins(); loadCards(); loadLock(); loadWords(); loadLog(0);
+    // 🧪 Sinov guruhi: shu guruhlarda tarqatmaning 1 soniya qoidasi faqat bot egasi uchun o'chadi (avto-bosishni sinash).
+    async function loadTest() {
+      if (!testCard) return;
+      let d;
+      try { d = await api("/api/test-chats"); } catch (e) { if (alive(view)) clear(testCard).append(h("h2", { text: "🧪 Sinov guruhi" }), errorCard(e, loadTest)); return; }
+      if (!alive(view)) return;
+      const terr = h("div", { class: "err", role: "alert" });
+      const area = h("textarea", { class: "input", id: "tc", rows: 3, placeholder: "-1001234567890" });
+      area.value = d.chats.join("\n");
+      const save = h("button", { type: "button", class: "btn primary", text: "Saqlash" });
+      save.addEventListener("click", () => busy(save, async () => {
+        terr.textContent = "";
+        try { await api("/api/test-chats", { method: "POST", json: { chats: area.value } }); toast("Saqlandi: darhol ishlaydi"); loadTest(); loadLog(0); }
+        catch (e) { terr.textContent = e.message; }
+      }));
+      clear(testCard).append(h("h2", { text: "🧪 Sinov guruhi" }),
+        h("p", { class: "hint", text: "Bu guruhlarda tarqatmaning «1 soniyadan tez bosgan ololmaydi» qoidasi faqat siz uchun o'chadi. Faqat o'zingizning sinov guruhlaringizni yozing. Bo'sh qoldirsangiz - o'chadi." }),
+        h("div", { class: "field" }, h("label", { for: "tc", text: `Guruh id'lari (${d.chats.length} ta)` }), area), terr, h("div", { class: "inline" }, save));
+    }
+    loadEcon(); loadAdmins(); loadCards(); loadLock(); loadWords(); loadTest(); loadLog(0);
   }
 
   boot();
