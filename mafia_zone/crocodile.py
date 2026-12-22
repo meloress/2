@@ -27,7 +27,6 @@ router = Router()
 
 ROUND_SEC = 300  # raund davomiyligi
 FIRST_SEC = 5  # g'olibning keyingi boshlovchi bo'lish ustunligi
-NEW_WORDS = 3  # «Yangi so'z» raundda ko'pi bilan
 RECENT_N = 200  # bir guruhda oxirgi shuncha so'z qaytmaydi
 TOP_N = 25
 WORD_MAX = 40
@@ -70,6 +69,7 @@ class Round:
     seen: list = field(default_factory=list)  # shu raundda ko'rsatilgan so'zlar (Yangi so'z qaytarmaydi)
     msg: int = 0
     task: asyncio.Task | None = None
+    username: str | None = None  # ismi ko'rinmasa - @username (_mention)
 
     def left(self) -> float:
         return ROUND_SEC - (time.time() - self.started)
@@ -204,15 +204,16 @@ def pick(chat: int, avoid=()) -> str:
 
 
 # ---------- matn va tugmalar ----------
-def _mention(uid: int, name: str) -> str:
-    """Ismi bo'sh yoki ko'rinmas belgilardan iborat bo'lsa - «O'yinchi»."""
+def _mention(uid: int, name: str, username: str | None = None) -> str:
+    """Bosiladigan ism (Pro nickname bo'lsa - u). Ismi bo'sh yoki ko'rinmas belgilardan iborat bo'lsa - @username,
+    u ham yo'q bo'lsa - «O'yinchi»."""
     seen = pro.short(name or "").replace(emoji.USER, "")
-    return texts.mention(uid, name if seen not in ("", "?") else "O'yinchi")
+    return texts.mention(uid, name if seen not in ("", "?") else f"@{username}" if username else "O'yinchi")
 
 
 def round_kb(rid: int) -> Kb:
-    return Kb(inline_keyboard=[[Btn(text=texts.CROC_SEE_BTN, callback_data=f"cr:see:{rid}"),
-                                Btn(text=texts.CROC_NEXT_BTN, callback_data=f"cr:new:{rid}")]])
+    return Kb(inline_keyboard=[[Btn(text=texts.CROC_SEE_BTN, callback_data=f"cr:see:{rid}")],  # alohida qatorlarda
+                               [Btn(text=texts.CROC_NEXT_BTN, callback_data=f"cr:new:{rid}")]])
 
 
 def host_kb() -> Kb:
@@ -247,7 +248,8 @@ async def start(bot: Bot, chat, user) -> str | None:
         if cid not in CROC or cid in ROUNDS:  # await paytida mafiyaga almashtirildi
             await db.croc_finish(rid, "stopped")
             return texts.CROC_NOT_HERE
-        r = ROUNDS[cid] = Round(rid, cid, user.id, user.full_name or "", word, time.time(), seen=[word])
+        r = ROUNDS[cid] = Round(rid, cid, user.id, user.full_name or "", word, time.time(), seen=[word],
+                                username=user.username)
         AFTER.pop(cid, None)
         r.task = spawn(_timer(bot, r))
     spawn(_announce(bot, r))  # guruh limiti kutsa ham tugma javobi (so'z) kechikmasin
@@ -255,7 +257,7 @@ async def start(bot: Bot, chat, user) -> str | None:
 
 
 async def _announce(bot: Bot, r: Round) -> None:
-    m = await send(bot, r.chat, texts.croc_round(_mention(r.host, r.host_name)), round_kb(r.id))
+    m = await send(bot, r.chat, texts.croc_round(_mention(r.host, r.host_name, r.username)), round_kb(r.id))
     if m and getattr(m, "message_id", 0):
         r.msg = m.message_id
         await db.croc_set(r.id, msg_id=r.msg)
@@ -281,8 +283,8 @@ async def end(bot: Bot, r: Round, status: str, winner=None) -> bool:
     if winner:
         await db.upsert_user(winner.id, winner.full_name, winner.username)
     await db.croc_finish(r.id, status, winner.id if winner else None)
-    host = _mention(r.host, r.host_name)
-    text = {"guessed": lambda: texts.croc_guessed(_mention(winner.id, winner.full_name), host, r.word),
+    host = _mention(r.host, r.host_name, r.username)
+    text = {"guessed": lambda: texts.croc_guessed(_mention(winner.id, winner.full_name, winner.username), r.word),
             "expired": lambda: texts.croc_timeout(r.word), "cancelled": lambda: texts.croc_leak(host, r.word),
             "stopped": lambda: texts.croc_stopped(r.word)}[status]()
     await send(bot, r.chat, text, None if status == "stopped" else host_kb())
@@ -361,7 +363,7 @@ async def restore(bot: Bot) -> None:
         u = await db.get_user(row.host_id)
         r = ROUNDS[row.chat_id] = Round(row.id, row.chat_id, row.host_id, u.full_name if u else "", row.word,
                                         db._aware(row.started_at).timestamp(), row.changes or 0, [row.word],
-                                        row.msg_id or 0)
+                                        row.msg_id or 0, username=u.username if u else None)
         r.task = spawn(_timer(bot, r))
     spawn(_menus(bot, sorted(CROC)))
 
@@ -477,9 +479,7 @@ async def cb_croc(cq: CallbackQuery, bot: Bot):
             return await cq.answer(texts.CROC_ENDED, show_alert=True)
         if cq.from_user.id != r.host:
             return await cq.answer(texts.CROC_NOT_YOURS, show_alert=True)
-        if act == "new":
-            if r.changes >= NEW_WORDS:
-                return await cq.answer(texts.croc_no_more(NEW_WORDS), show_alert=True)
+        if act == "new":  # cheklovsiz (egasining talabi 2026-12-23)
             r.word = pick(chat, r.seen)
             r.seen.append(r.word)
             r.changes += 1

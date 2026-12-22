@@ -158,7 +158,9 @@ def test_round_one_winner_priority_and_rating():
         assert q.answers == [(texts.CROC_NOT_YOURS, True)]
         q = CQ(cid, host, f"cr:see:{r.id}")
         await cr.cb_croc(q, bot)
-        assert "OLMA" in q.answers[0][0] and q.answers[0][1]
+        assert q.answers == [("olma", True)]  # faqat so'zning o'zi
+        kb = [x for x in bot.sent if "tushuntiradi" in x[1]][-1][2]
+        assert [[b.callback_data for b in row] for row in kb.inline_keyboard] == [[f"cr:see:{r.id}"], [f"cr:new:{r.id}"]]
         assert not await cr.on_text(gmsg(cid, a, "nok"), bot)  # noto'g'ri
         n = len(bot.sent)
         got = await asyncio.gather(cr.on_text(gmsg(cid, a, "Olma!"), bot), cr.on_text(gmsg(cid, b, "olma"), bot))
@@ -195,7 +197,7 @@ def test_round_one_winner_priority_and_rating():
     run(t)
 
 
-def test_new_word_limit_stop_and_timeout():
+def test_new_word_unlimited_stop_and_timeout():
     async def t():
         bot, cid, host, a = Bot(), -870_002, BASE + 11, BASE + 12
         cr.CROC.add(cid)
@@ -203,14 +205,15 @@ def test_new_word_limit_stop_and_timeout():
         await cr.start(bot, chat(cid), user(host))
         r = cr.ROUNDS[cid]
         seen = {r.word}
-        for _ in range(cr.NEW_WORDS):
+        for _ in range(5):  # cheklovsiz; ro'yxatdagi hamma so'z ko'rsatilguncha takrorlanmaydi
             q = CQ(cid, host, f"cr:new:{r.id}")
             await cr.cb_croc(q, bot)
-            assert r.word not in seen and r.word.upper() in q.answers[0][0]
+            assert r.word not in seen and q.answers == [(r.word, True)]
             seen.add(r.word)
-        q = CQ(cid, host, f"cr:new:{r.id}")
-        await cr.cb_croc(q, bot)
-        assert q.answers == [(texts.croc_no_more(cr.NEW_WORDS), True)]
+        for _ in range(20):  # so'zlar tugagach ham ishlayveradi
+            q = CQ(cid, host, f"cr:new:{r.id}")
+            await cr.cb_croc(q, bot)
+            assert q.answers[0][0] in seen and r.changes >= 5
         assert not await cr.on_text(gmsg(cid, a, sorted(seen - {r.word})[0]), bot)  # eski so'z endi to'g'ri emas
         # /stop: boshlovchi ham, admin ham emas - yo'q
         await cr.cmd_stop(gmsg(cid, a, "/stop", bot), bot)
@@ -247,7 +250,11 @@ def test_restore_continues_and_expires():
         assert any("Vaqt tugadi" in x[1] and "nok" in x[1] for x in bot.sent)
         assert ("set", cid, [c.command for c in cr.COMMANDS]) in bot.menus
         assert await cr.on_text(gmsg(cid, BASE + 22, "olma"), bot)
-        assert "O&#x27;yinchi" in bot.sent[-1][1]  # mention() apostrofni HTML belgisiga o'giradi
+        last = bot.sent[-1][1]  # faqat bosiladigan ism + "so'zini taxmin qildi", boshlovchi yozilmaydi
+        assert last.startswith(f'🎉 <a href="tg://user?id={BASE + 22}">') and last.endswith("so'zini taxmin qildi!")
+        assert str(host) not in last
+        assert "@ali_uz" in cr._mention(1, "\u200b", "ali_uz") and "O&#x27;yinchi" in cr._mention(1, "", None)
+        assert "Vali" in cr._mention(1, "Vali", "ali_uz")
     run(t)
 
 
@@ -291,11 +298,11 @@ def test_migrate_moves_rounds_and_rating():
 
 def test_all_texts_are_valid_html():
     for t in [texts.CROC_ON, texts.CROC_OFF, texts.CROC_RULES, texts.CROC_HELP, texts.croc_round("<b>A</b>"),
-              texts.croc_guessed("A", "B", "<x&y>"), texts.croc_timeout("a<b"), texts.croc_leak("A", "b>c"),
+              texts.croc_guessed("A", "<x&y>"), texts.croc_timeout("a<b"), texts.croc_leak("A", "b>c"),
               texts.croc_stopped("&"), texts.croc_board("T", "s", []), texts.croc_board("T", "s", ["a — <b>1</b>"]),
               texts.croc_stats("A", {"chat": (1, 2, 3), "all": (4, 5, 6), "place": 2})]:
         assert_telegram_html(t)
-    for t in [texts.croc_word("mikroto'lqinli pech", True), texts.CROC_NOT_YOURS, texts.croc_no_more(3),
+    for t in [texts.croc_word("mikroto'lqinli pech", True), texts.CROC_NOT_YOURS,
               texts.croc_first(5), texts.croc_busy(299), texts.CROC_ENDED]:
         assert len(t) <= 200  # alert chegarasi
 

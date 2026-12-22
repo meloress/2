@@ -1748,7 +1748,7 @@ CROC_RULES = (
     "3. Qolganlar chatga taxminini yozadi — har xabarda bitta so'z. Birinchi to'g'ri yozgan g'olib bo'ladi.\n"
     "4. G'olibda keyingi boshlovchi bo'lish uchun 5 soniya bor, keyin «🖐» tugmasini birinchi bosgan boshlovchi bo'ladi.\n"
     "5. Raund 5 daqiqa. Topilmasa, so'z e'lon qilinadi.\n"
-    "6. «⏭ Yangi so'z» — raundda ko'pi bilan 3 marta.\n\n"
+    "6. «⏭ Yangi so'z» — boshlovchi so'zni xohlagancha almashtira oladi.\n\n"
     "🏆 Topganga 1 ball, so'zi topilgan boshlovchiga 1 ball (alohida hisob). Mukofot yo'q — o'yin zavq uchun.")
 CROC_HELP = (
     "🐊 <b>Krokodil — buyruqlar</b>\n\n"
@@ -1763,19 +1763,14 @@ CROC_HELP = (
 
 
 def croc_round(host: str) -> str:
-    """host - mention() HTML."""
-    return (f"🐊 {host} so'zni tushuntiradi!\n\n"
-            "⏳ 5 daqiqa vaqt bor. Taxminingizni chatga yozing — har xabarda bitta so'z.")
+    """host - mention() HTML (bosiladigan ism). Boshqa yozuvsiz (egasining talabi 2026-12-23)."""
+    return f"{host} so'zni tushuntiradi"
 
 
 def croc_word(word: str, new_host: bool = False) -> str:
-    """Faqat boshlovchiga alert (oddiy matn, 200 belgigacha)."""
-    head = "🐊 Siz boshlovchisiz!\n" if new_host else ""
-    return f"{head}Sizning so'zingiz: {word.upper()}\n\nSo'zni va uning o'zagini yozmang!"
-
-
-def croc_no_more(n: int) -> str:
-    return f"⏭ Bu raundda so'z {n} marta almashtirildi — boshqa almashtirib bo'lmaydi."
+    """Faqat boshlovchiga alert (oddiy matn, 200 belgigacha). «👀 So'zni ko'rish» / «⏭ Yangi so'z» - faqat so'zning
+    o'zi (egasining talabi 2026-12-23); «🖐» bilan boshlovchi bo'lganda - "Siz boshlovchisiz" bilan."""
+    return f"🐊 Siz boshlovchisiz!\nSizning so'zingiz: {word}" if new_host else word
 
 
 def croc_busy(secs: int) -> str:
@@ -1786,8 +1781,9 @@ def croc_first(secs: int) -> str:
     return f"⏳ G'olibda {max(1, secs)} soniya bor — keyin istalgan odam bosa oladi."
 
 
-def croc_guessed(winner: str, host: str, word: str) -> str:
-    return f"🎉 {winner} «<b>{escape(word)}</b>» so'zini taxmin qildi!\n🗣 Tushuntirdi: {host}"
+def croc_guessed(winner: str, word: str) -> str:
+    """winner - mention() (bosiladigan ism); boshlovchi yozilmaydi (egasining talabi 2026-12-23)."""
+    return f"🎉 {winner} «<b>{escape(word)}</b>» so'zini taxmin qildi!"
 
 
 def croc_timeout(word: str) -> str:

@@ -13,7 +13,7 @@ faqat ball va reyting.
 - Almashganda guruhning «/» menyusi o'sha o'yin buyruqlariga almashadi (`setMyCommands`,
   `BotCommandScopeChat`; mafiyaga qaytganda guruh menyusi o'chiriladi va umumiy mafiya menyusi chiqadi).
 - Raund: /start bosgan odam boshlovchi. Bot so'z tanlaydi; «👀 So'zni ko'rish» (faqat boshlovchiga alert),
-  «⏭ Yangi so'z» (raundda ≤ 3 marta). Qolganlar chatga yozadi; xabar faqat so'zning o'zi bo'lsa to'g'ri.
+  «⏭ Yangi so'z» (cheklovsiz; egasi 2026-12-23). Qolganlar chatga yozadi; xabar faqat so'zning o'zi bo'lsa to'g'ri.
   Birinchi to'g'ri javob g'olib (bitta). G'olibga «🖐 Boshlovchi bo'lishni xohlayman!» tugmasida 5 soniya
   ustunlik, keyin tugmani birinchi bosgan boshlovchi bo'ladi. Raund 5 daqiqa; topilmasa so'z e'lon qilinadi.
 - Boshlovchi so'zni yoki o'zagini yozsa raund bekor, ball yo'q.
