@@ -1635,8 +1635,29 @@ def mod_warn_list(who: str, items, mx: int, now) -> str:
     return f"⚠️ {who}: <b>{len(items)}/{mx}</b> ogohlantirish\n" + "\n".join(rows)
 
 
-def mod_swear_muted(who: str, secs: int) -> str:
-    return f"🔇 {who} so'kingani uchun <b>{mod_dur(secs)}</b> mute qilindi."
+def mod_swear_muted(who: str, secs: int, why: str = "so'kingani") -> str:
+    return f"🔇 {who} {why} uchun <b>{mod_dur(secs)}</b> mute qilindi."
+
+
+def mod_auto_banned(who: str, why: str) -> str:
+    return f"🚫 {who} {why} uchun guruhdan ban qilindi."
+
+
+def mod_swear_warned(who: str, n: int, mx: int) -> str:
+    return f"🧹 {who}, so'kinish mumkin emas — xabar o'chirildi. Ogohlantirish: <b>{n}/{mx}</b>"
+
+
+MOD_ACTS = {"warn": "⚠️ Ogohlantirish", "mute": "🔇 Mute", "ban": "🚫 Ban"}  # /settings: bosilganda shu tartibda almashadi
+
+
+def mod_act(s: dict, key: str) -> str:
+    """Sozlamalar matnida jazo: "<b>30 daqiqa</b> mute" / "<b>ban</b>" / "ogohlantirish (3 tasi → ban)"."""
+    act = s.get(key)
+    if act == "mute":
+        return f"<b>{mod_dur(s['mod_swear_min'] * 60)}</b> mute"
+    if act == "ban":
+        return "<b>ban</b>"
+    return f"ogohlantirish (<b>{s['mod_warn_max']}</b> tasi → ban)"
 
 
 def mod_ad_warned(who: str, n: int, mx: int) -> str:
@@ -1689,12 +1710,110 @@ MOD_BOT_KICKED = "🤖 Guruhga botni faqat adminlar qo'sha oladi — bot chiqari
 
 def mod_settings_text(s: dict, rights_ok: bool | None) -> str:
     head = "🛡 <b>Moderatsiya</b> (darhol kuchga kiradi)\n\n"
-    body = (f"🔗 Reklama tozalash: <b>{'✅' if s['mod_ads'] else '❌'}</b> — havola, kanal, forward → o'chiriladi + ogohlantirish\n"
-            f"🤬 So'kinish: <b>{'✅' if s['mod_swear'] else '❌'}</b> — o'chiriladi + <b>{mod_dur(s['mod_swear_min'] * 60)}</b> mute\n"
-            f"⚠️ Ogohlantirish → ban: <b>{s['mod_warn_max']}</b> ta\n"
+    body = (f"🔗 Reklama tozalash: <b>{'✅' if s['mod_ads'] else '❌'}</b> — havola, kanal, forward → o'chiriladi + {mod_act(s, 'mod_ads_act')}\n"
+            f"🤬 So'kinish: <b>{'✅' if s['mod_swear'] else '❌'}</b> — o'chiriladi + {mod_act(s, 'mod_swear_act')}\n"
+            f"⏱ Mute vaqti: <b>{mod_dur(s['mod_swear_min'] * 60)}</b> · ⚠️ Ogohlantirish → ban: <b>{s['mod_warn_max']}</b> ta\n"
             f"📣 /report: <b>{'✅' if s['mod_report'] else '❌'}</b>\n"
             f"🤖 Bot qo'shish taqiqi: <b>{'✅' if s.get('mod_bots') else '❌'}</b> — botni faqat adminlar qo'sha oladi\n\n"
             "Buyruqlar (reply bilan): .mute .unmute .ban .unban .kick .warn .unwarn .warns .info · hamma uchun: .admins /report")
     tail = ("" if rights_ok is None else "\n\n✅ Botda kerakli huquqlar bor." if rights_ok
             else "\n\n⚠️ Botga huquq bering: «Xabarlarni o'chirish» va «A'zolarni cheklash».")
     return head + body + tail
+
+
+# ---------- 🐊 Krokodil (crocodile.py) ----------
+CROC_ON = ("🐊 <b>Krokodil yoqildi!</b>\n\n"
+           "Bu guruhda endi so'z topish o'yini: boshlovchi so'zni aytmasdan tushuntiradi, qolganlar chatga yozib topadi.\n\n"
+           "▶️ Boshlash: /start\n📜 Qoidalar: /rules\n🎭 Mafiyaga qaytish: /settings")
+CROC_OFF = "🎭 <b>Mafiya qaytdi!</b>\n\n🎮 Yangi o'yin: /game"
+CROC_BUSY_MAFIA = "Avval mafiya o'yini yoki ro'yxatini tugating (/stop)."
+CROC_BUSY_CROC = "Avval krokodil raundini tugating (/stop)."
+CROC_MAFIA_HERE = "🐊 Bu guruhda hozir Krokodil yoqilgan. Mafiya o'ynash uchun admin /settings → 🎮 O'yin dan almashtiradi."
+CROC_NOT_HERE = "🐊 Bu guruhda Krokodil yoqilmagan. Admin /settings → 🎮 O'yin dan yoqadi."
+CROC_SEE_BTN, CROC_NEXT_BTN, CROC_HOST_BTN = "👀 So'zni ko'rish", "⏭ Yangi so'z", "🖐 Boshlovchi bo'lishni xohlayman!"
+CROC_NOT_YOURS = "🙈 Bu so'z siz uchun mo'ljallanmagan!"
+CROC_ENDED = "⌛ Bu raund tugagan."
+CROC_NO_WORDS = "🐊 So'zlar ro'yxati bo'sh — bot egasi paneldan so'z qo'shishi kerak."
+CROC_ONLY_HOST = "🛑 Raundni faqat boshlovchi yoki guruh admini to'xtata oladi."
+CROC_NO_ROUND = "🐊 Hozir raund yo'q. Boshlash: /start"
+CROC_CHANNEL = "🐊 Kanal yoki guruh nomidan o'ynab bo'lmaydi — o'z nomingizdan yozing."
+CROC_PERIODS = {"d": "Bugun", "w": "Shu hafta", "m": "Shu oy", "a": "Hamma vaqt"}
+CROC_PERIOD_BTN = {"d": "Kun", "w": "Hafta", "m": "Oy", "a": "Hammasi"}
+CROC_KINDS = {"g": "🎯 Topganlar", "h": "🗣 Boshlovchilar"}
+CROC_RULES = (
+    "🐊 <b>Krokodil — qoidalar</b>\n\n"
+    "1. /start bosgan odam boshlovchi bo'ladi. So'zni «👀 So'zni ko'rish» tugmasida faqat o'zi ko'radi.\n"
+    "2. Boshlovchi so'zni va uning o'zagidagi so'zlarni aytmasdan tushuntiradi. So'zni yoki o'zagini yozsa, "
+    "raund bekor bo'ladi va ball berilmaydi.\n"
+    "3. Qolganlar chatga taxminini yozadi — har xabarda bitta so'z. Birinchi to'g'ri yozgan g'olib bo'ladi.\n"
+    "4. G'olibda keyingi boshlovchi bo'lish uchun 5 soniya bor, keyin «🖐» tugmasini birinchi bosgan boshlovchi bo'ladi.\n"
+    "5. Raund 5 daqiqa. Topilmasa, so'z e'lon qilinadi.\n"
+    "6. «⏭ Yangi so'z» — raundda ko'pi bilan 3 marta.\n\n"
+    "🏆 Topganga 1 ball, so'zi topilgan boshlovchiga 1 ball (alohida hisob). Mukofot yo'q — o'yin zavq uchun.")
+CROC_HELP = (
+    "🐊 <b>Krokodil — buyruqlar</b>\n\n"
+    "/start — yangi raund (siz boshlovchi)\n"
+    "/stop — raundni to'xtatish (boshlovchi yoki admin)\n"
+    "/rules — qoidalar\n"
+    "/rating — guruh reytingi\n"
+    "/globalrating — barcha guruhlar bo'yicha TOP-25\n"
+    "/chatrating — o'yinlar soni bo'yicha TOP-25 guruh\n"
+    "/mystats — mening statistikam\n"
+    "/settings — o'yinni almashtirish (admin)")
+
+
+def croc_round(host: str) -> str:
+    """host - mention() HTML."""
+    return (f"🐊 {host} so'zni tushuntiradi!\n\n"
+            "⏳ 5 daqiqa vaqt bor. Taxminingizni chatga yozing — har xabarda bitta so'z.")
+
+
+def croc_word(word: str, new_host: bool = False) -> str:
+    """Faqat boshlovchiga alert (oddiy matn, 200 belgigacha)."""
+    head = "🐊 Siz boshlovchisiz!\n" if new_host else ""
+    return f"{head}Sizning so'zingiz: {word.upper()}\n\nSo'zni va uning o'zagini yozmang!"
+
+
+def croc_no_more(n: int) -> str:
+    return f"⏭ Bu raundda so'z {n} marta almashtirildi — boshqa almashtirib bo'lmaydi."
+
+
+def croc_busy(secs: int) -> str:
+    return f"⏳ O'yin allaqachon boshlangan! {left_str(max(1, secs))} kuting."
+
+
+def croc_first(secs: int) -> str:
+    return f"⏳ G'olibda {max(1, secs)} soniya bor — keyin istalgan odam bosa oladi."
+
+
+def croc_guessed(winner: str, host: str, word: str) -> str:
+    return f"🎉 {winner} «<b>{escape(word)}</b>» so'zini taxmin qildi!\n🗣 Tushuntirdi: {host}"
+
+
+def croc_timeout(word: str) -> str:
+    return f"⌛ Vaqt tugadi — hech kim topmadi.\nSo'z: «<b>{escape(word)}</b>» edi."
+
+
+def croc_leak(host: str, word: str) -> str:
+    return f"🚫 Boshlovchi {host} so'zni aytib yubordi! Raund bekor qilindi, ball berilmaydi.\nSo'z: «<b>{escape(word)}</b>» edi."
+
+
+def croc_stopped(word: str) -> str:
+    return f"🛑 Raund to'xtatildi. So'z: «<b>{escape(word)}</b>» edi.\n▶️ Yangi raund: /start"
+
+
+def croc_board(title: str, sub: str, rows: list[str]) -> str:
+    """rows - tayyor qatorlar (o'rin belgisisiz)."""
+    body = "\n".join(f"{_place(i)} {r}" for i, r in enumerate(rows)) if rows else "— hali hech kim yo'q —"
+    return f"🏆 <b>Krokodil · {title}</b>\n{sub}\n\n{body}"
+
+
+def croc_stats(name: str, st: dict) -> str:
+    """name - mention() HTML; st - db.croc_stats."""
+    (h1, e1, g1), (h2, e2, g2) = st["chat"], st["all"]
+    place = f"\n🏅 Guruhdagi o'rni: <b>{st['place']}</b>" if st["place"] else ""
+    return (f"📊 {name} — Krokodil statistikasi\n\n"
+            f"<b>Shu guruhda</b>\n🗣 Boshlovchi bo'lgan: <b>{h1}</b>\n✅ Muvaffaqiyatli tushuntirgan: <b>{e1}</b>\n"
+            f"🎯 Taxmin qilgan: <b>{g1}</b>{place}\n\n"
+            f"<b>Barcha guruhlarda</b>\n🗣 Boshlovchi bo'lgan: <b>{h2}</b>\n✅ Muvaffaqiyatli tushuntirgan: <b>{e2}</b>\n"
+            f"🎯 Taxmin qilgan: <b>{g2}</b>")

@@ -24,7 +24,7 @@ from aiogram.types import (BufferedInputFile, InlineKeyboardButton as Btn, Inlin
                            MenuButtonDefault, MenuButtonWebApp, WebAppInfo)
 from urllib.parse import parse_qsl
 
-from . import config, db, pro, runner, texts
+from . import config, crocodile, db, pro, runner, texts
 from .engine.game import CONFIRM, DAY, NIGHT, VOTING
 from .engine.roles import MAFIA, NEUTRAL, ROLES, TOWN
 
@@ -886,6 +886,34 @@ async def api_bad_words_save(req: web.Request) -> web.Response:
     return ok({"words": config.BAD_WORDS})
 
 
+# ---------- 🐊 Krokodil so'zlari ----------
+CROC_WORDS_MAX = 20000
+
+
+async def api_croc_words(req: web.Request) -> web.Response:
+    need(req, "owner")
+    return ok({"words": list(crocodile.WORDS)})
+
+
+async def api_croc_words_save(req: web.Request) -> web.Response:
+    """{"words": "olma\nnok"} - faol ro'yxat butunlay almashadi (yo'qlari o'chadi, yangilari qo'shiladi).
+    Faqat bosh admin, jurnalga yoziladi; o'yinda darhol (keyingi so'zdan) ishlaydi."""
+    need(req, "owner")
+    raw = (await body(req)).get("words")
+    if not isinstance(raw, str) or len(raw) > 400_000:
+        raise Bad("So'zlar ro'yxati noto'g'ri")
+    words = sorted({crocodile.clean_word(x) for x in raw.replace(",", "\n").split("\n")} - {""})
+    bad = [w for w in words if not crocodile.valid_word(w)]
+    if bad:
+        raise Bad("Noto'g'ri so'z (lotin harflari, 2–40 belgi, so'kinishsiz): " + ", ".join(bad[:5]))
+    if not words or len(words) > CROC_WORDS_MAX:
+        raise Bad(f"Kamida 1 ta, ko'pi bilan {CROC_WORDS_MAX} ta so'z")
+    on, off = await db.croc_set_words(words)
+    crocodile.set_words(await db.croc_words())
+    await audit(req, "croc_words", "", f"+{on} / -{off}, jami {len(crocodile.WORDS)}")
+    return ok({"words": list(crocodile.WORDS), "added": on, "removed": off})
+
+
 # ---------- adminlar va jurnal ----------
 async def api_admins(req: web.Request) -> web.Response:
     need(req, "owner")
@@ -1250,6 +1278,8 @@ def make_app() -> web.Application:
     r.add_post("/api/test-chats", api_test_chats_save)
     r.add_get("/api/bad-words", api_bad_words)
     r.add_post("/api/bad-words", api_bad_words_save)
+    r.add_get("/api/croc-words", api_croc_words)
+    r.add_post("/api/croc-words", api_croc_words_save)
     r.add_get("/api/admins", api_admins)
     r.add_post("/api/admins", api_admin_add)
     r.add_delete("/api/admins/{uid}", api_admin_remove)

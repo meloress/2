@@ -6,8 +6,9 @@ from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.types import BotCommand, BotCommandScopeAllGroupChats, BotCommandScopeAllPrivateChats
 
-from . import backup, config, db, emoji, moderation, panel, runner
-from .handlers import new_year_gift, nudge_loop, pro_reminder, restore_giveaways, router, season_payouts
+from . import backup, config, crocodile, db, emoji, moderation, panel, runner
+from .handlers import (need_rights, new_year_gift, nudge_loop, pro_reminder, restore_giveaways, router,
+                       season_payouts)
 
 
 GROUP_COMMANDS = [  # guruhdagi buyruqlar menyusi; is_ephemeral - buyruq va javobni faqat yozgan odam ko'radi
@@ -64,9 +65,12 @@ async def main() -> None:
     ], scope=BotCommandScopeAllPrivateChats())
     dp = Dispatcher()
     dp.include_router(moderation.router)  # .mute/.ban/... va /report - asosiy routerdan oldin
+    crocodile.router.message.middleware(need_rights)  # 🐊 buyruqlari ham bot huquqlarisiz ishlamaydi
+    dp.include_router(crocodile.router)  # 🐊 Krokodil yoqilgan guruhda /start /stop /rules ... - mafiyadan oldin
     dp.include_router(router)
     await panel.start(bot)
     await runner.restore(bot)
+    await crocodile.restore(bot)
     await restore_giveaways(bot)
     runner.spawn(pro_reminder(bot))
     runner.spawn(season_payouts(bot))

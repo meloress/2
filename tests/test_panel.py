@@ -569,3 +569,34 @@ def test_gift_demo_to_a_chosen_user(monkeypatch):
         c.session.cookie_jar.clear()
         assert (await c.post(url, json={}, headers={"X-CSRF": await login(c, MOD)})).status == 403
     run(s)
+
+
+def test_panel_croc_words():
+    """🐊 Krokodil so'zlari: faqat bosh admin; butun ro'yxat almashadi, noto'g'ri so'z rad, o'yinda darhol."""
+    from mafia_zone import crocodile
+
+    async def s(c):
+        await crocodile.load_words()
+        old = list(crocodile.WORDS)
+        hdr = {"X-CSRF": await login(c, OWNER)}
+        try:
+            r = await c.get("/api/croc-words")
+            assert r.status == 200 and (await r.json())["words"] == old and len(old) >= 1000
+            r = await c.post("/api/croc-words", json={"words": "Olma\nnok, oʻrik\n\nolma\nmuz qaymoq"}, headers=hdr)
+            d = await r.json()
+            assert r.status == 200 and d["words"] == ["muz qaymoq", "nok", "o'rik", "olma"] and d["removed"] >= 1000
+            assert crocodile.WORDS == ["muz qaymoq", "nok", "o'rik", "olma"]
+            for bad in [{"words": "olma\n123"}, {"words": "nok\nолма"}, {"words": ""}, {"words": 5},
+                        {"words": "a" * 41}, {"words": "nok\nsuka"}]:
+                assert (await c.post("/api/croc-words", json=bad, headers=hdr)).status == 400, bad
+            assert crocodile.WORDS == ["muz qaymoq", "nok", "o'rik", "olma"]
+            await crocodile.load_words()  # qayta ishga tushish: fayldan o'chirilganlar qaytmaydi, yangisi qoladi
+            assert crocodile.WORDS == ["muz qaymoq", "nok", "o'rik", "olma"]
+            mcsrf = await login(c, MOD)
+            assert (await c.get("/api/croc-words")).status == 403
+            assert (await c.post("/api/croc-words", json={"words": "nok"}, headers={"X-CSRF": mcsrf})).status == 403
+        finally:
+            hdr = {"X-CSRF": await login(c, OWNER)}
+            assert (await c.post("/api/croc-words", json={"words": "\n".join(old)}, headers=hdr)).status == 200
+            assert crocodile.WORDS == sorted(old)
+    run(s)

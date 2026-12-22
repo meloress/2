@@ -296,6 +296,32 @@ def test_auto_swear_and_ads():
     run(t())
 
 
+def test_auto_punishment_choice():
+    """Jazo sozlanadi: reklama/so'kinish uchun mute, ban yoki ogohlantirish (N tasida ban)."""
+    async def t():
+        chat, bot = -8104, Bot()
+        await db.group_settings(chat, "G")
+        base = await db.group_settings(chat)
+        cases = [("mod_ads_act", "mute", "kiring t.me/spam1", "reklama uchun"),
+                 ("mod_ads_act", "ban", "kiring t.me/spam2", "reklama uchun guruhdan ban"),
+                 ("mod_swear_act", "ban", "jalab", "so'kingani uchun guruhdan ban"),
+                 ("mod_swear_act", "warn", "jalab", "so'kinish mumkin emas")]
+        for key, act, text, said in cases:
+            await db.clear_warns(chat, MEMBER)
+            await db.save_group_settings(chat, {**base, "mod_ads": True, "mod_swear": True, key: act})
+            mod.forget(chat)
+            bot.muted.clear(); bot.banned.clear()
+            m = gmsg(bot, chat, MEMBER, text)
+            assert await mod.auto(m, bot) and m.deleted, (key, act)
+            assert said in bot.sent[-1][1], (key, act, bot.sent[-1][1])
+            assert (MEMBER in bot.muted) is (act == "mute") and bool(bot.banned) is (act == "ban"), (key, act)
+            if act == "mute":
+                assert bot.sent[-1][2].inline_keyboard[0][0].callback_data == f"um:{MEMBER}"  # 🔊 tugma
+            if act == "warn":
+                assert "1/3" in bot.sent[-1][1]
+    run(t())
+
+
 def test_report_and_admins():
     async def t():
         chat, bot = -8103, Bot(admins=(ADMIN, OTHER))
@@ -399,6 +425,15 @@ def test_settings_mod_menu():
             await handlers.cb_settings(cq("s:mod_warn_max:-"), bot)
             s = await db.group_settings(chat)
             assert s["mod_swear"] and s["mod_swear_min"] == 60 and s["mod_warn_max"] == 2 and not s["mod_ads"]
+            assert (s["mod_ads_act"], s["mod_swear_act"]) == ("warn", "mute")  # standart: avvalgidek
+            labels = lambda: [b.text for row in edits[-1][1].inline_keyboard for b in row]
+            assert "🔗 Reklama uchun: ⚠️ Ogohlantirish" in labels() and "🤬 So'kinish uchun: 🔇 Mute" in labels()
+            for want in ("mute", "ban", "warn"):  # bosilganda aylanadi
+                await handlers.cb_settings(cq("s:mod_ads_act"), bot)
+                assert (await db.group_settings(chat))["mod_ads_act"] == want
+            await handlers.cb_settings(cq("s:mod_swear_act"), bot)
+            assert (await db.group_settings(chat))["mod_swear_act"] == "ban" and "🤬 So'kinish uchun: 🚫 Ban" in labels()
+            assert "o'chiriladi + <b>ban</b>" in edits[-1][0]
             assert (await mod.settings(chat))[0]["mod_swear"]  # kesh darhol yangilandi
         finally:
             config.ADMIN_IDS.clear()

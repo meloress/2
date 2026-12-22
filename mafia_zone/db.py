@@ -142,6 +142,32 @@ class GiftTicket(Base):
     user_id: Mapped[int | None] = mapped_column(BigInteger, index=True)
 
 
+class CrocWord(Base):
+    """🐊 Krokodil so'zlari. Bot ishga tushganda croc_words.txt dagi yangilari qo'shiladi; panelda o'chirilgani
+    active=False bo'lib qoladi (fayldan qayta tiklanmaydi)."""
+    __tablename__ = "croc_words"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    text: Mapped[str] = mapped_column(String(48), unique=True)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    added_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class CrocRound(Base):
+    """🐊 Krokodil raundi: active -> guessed (topildi) / expired (vaqt tugadi) / cancelled (boshlovchi so'zni aytdi) /
+    stopped (/stop). Reytinglar shu jadvaldan sanaladi."""
+    __tablename__ = "croc_rounds"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    chat_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    host_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    winner_id: Mapped[int | None] = mapped_column(BigInteger, index=True)
+    word: Mapped[str] = mapped_column(String(48))
+    status: Mapped[str] = mapped_column(String(10), default="active", index=True)
+    changes: Mapped[int] = mapped_column(Integer, default=0)  # «Yangi so'z» necha marta bosildi
+    msg_id: Mapped[int | None] = mapped_column(BigInteger)  # raund xabari (tugmalari bilan)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+
+
 class LobbyRow(Base):
     """Ochiq ro'yxatlar: bot qayta ishga tushsa, qadalgan eski ro'yxat xabarini tozalash uchun."""
     __tablename__ = "lobbies"
@@ -485,7 +511,7 @@ async def move_chat(old: int, new: int) -> None:
             await s.execute(delete(Group).where(Group.chat_id == new))
             await s.execute(update(Group).where(Group.chat_id == old).values(chat_id=new))
         await s.execute(delete(GroupMember).where(GroupMember.chat_id == new))
-        for t in (GameRow, GamePlayer, Giveaway, ModWarn, GroupMember, Donation):
+        for t in (GameRow, GamePlayer, Giveaway, ModWarn, GroupMember, Donation, CrocRound):
             await s.execute(update(t).where(t.chat_id == old).values(chat_id=new))
         await s.execute(delete(LobbyRow).where(LobbyRow.chat_id == old))
 
@@ -1740,3 +1766,134 @@ async def interrupt_broadcasts() -> None:
     async with Session.begin() as s:
         await s.execute(update(Broadcast).where(Broadcast.status == "running")
                         .values(status="interrupted", finished_at=now()))
+
+
+# ---------- 🐊 Krokodil ----------
+def croc_since(period: str, t: datetime | None = None) -> datetime | None:
+    """Davr boshi (Toshkent vaqti): d - bugun, w - shu hafta (dushanbadan), m - shu oy; boshqasi - None (hamma vaqt)."""
+    if period not in ("d", "w", "m"):
+        return None
+    day = ((t or now()) + TASHKENT).replace(hour=0, minute=0, second=0, microsecond=0)
+    if period == "w":
+        day -= timedelta(days=day.weekday())
+    elif period == "m":
+        day = day.replace(day=1)
+    return day - TASHKENT
+
+
+async def croc_seed(words: list[str]) -> int:
+    """Fayldagi so'zlardan bazada yo'qlari qo'shiladi (panelda o'chirilgani - active=False - qayta yoqilmaydi)."""
+    async with Session.begin() as s:
+        have = set((await s.scalars(select(CrocWord.text))).all())
+        new = [w for w in dict.fromkeys(words) if w not in have]
+        s.add_all(CrocWord(text=w) for w in new)
+        return len(new)
+
+
+async def croc_words() -> list[str]:
+    async with Session() as s:
+        return sorted((await s.scalars(select(CrocWord.text).where(CrocWord.active.is_(True)))).all())
+
+
+async def croc_set_words(words: list[str]) -> tuple[int, int]:
+    """Panel: faol ro'yxat butunlay almashadi. (qo'shilgan yoki qayta yoqilgan, o'chirilgan) soni."""
+    want, on, off = set(words), 0, 0
+    async with Session.begin() as s:
+        rows = {w.text: w for w in (await s.scalars(select(CrocWord))).all()}
+        for t, w in rows.items():
+            if w.active and t not in want:
+                w.active, off = False, off + 1
+            elif not w.active and t in want:
+                w.active, on = True, on + 1
+        for t in sorted(want - rows.keys()):
+            s.add(CrocWord(text=t))
+            on += 1
+    return on, off
+
+
+async def croc_start(chat: int, host: int, word: str) -> int:
+    async with Session.begin() as s:
+        r = CrocRound(chat_id=chat, host_id=host, word=word)
+        s.add(r)
+        await s.flush()
+        return r.id
+
+
+async def croc_set(rid: int, **values) -> None:
+    async with Session.begin() as s:
+        await s.execute(update(CrocRound).where(CrocRound.id == rid).values(**values))
+
+
+async def croc_finish(rid: int, status: str, winner: int | None = None) -> bool:
+    """Raund tugadi (faqat active bo'lsa - atomar: ikki marta tugamaydi). True - shu chaqiruv tugatdi."""
+    async with Session.begin() as s:
+        r = await s.execute(update(CrocRound).where(CrocRound.id == rid, CrocRound.status == "active")
+                            .values(status=status, winner_id=winner, ended_at=now()))
+        return r.rowcount == 1
+
+
+async def croc_active() -> list[CrocRound]:
+    async with Session() as s:
+        return list((await s.scalars(select(CrocRound).where(CrocRound.status == "active"))).all())
+
+
+async def croc_recent(chat: int, n: int) -> list[str]:
+    """Guruhning oxirgi n ta raund so'zi (eskisidan yangisiga)."""
+    async with Session() as s:
+        rows = (await s.scalars(select(CrocRound.word).where(CrocRound.chat_id == chat)
+                                .order_by(CrocRound.id.desc()).limit(n))).all()
+    return list(reversed(rows))
+
+
+async def croc_board(kind: str, chat: int | None = None, since: datetime | None = None,
+                     limit: int = 25) -> list[tuple[int, str, int]]:
+    """[(uid, ism, soni)]: kind "g" - topganlar, "h" - so'zi topilgan boshlovchilar. Ban qilinganlar chiqmaydi."""
+    col = CrocRound.winner_id if kind == "g" else CrocRound.host_id
+    q = (select(col, User.full_name, func.count()).join(User, User.telegram_id == col)
+         .where(CrocRound.status == "guessed", User.banned.is_(False)))
+    if chat is not None:
+        q = q.where(CrocRound.chat_id == chat)
+    if since is not None:
+        q = q.where(CrocRound.ended_at >= since)
+    q = q.group_by(col, User.full_name).order_by(func.count().desc(), col).limit(limit)
+    async with Session() as s:
+        return [(u, n or "", c) for u, n, c in (await s.execute(q)).all()]
+
+
+async def croc_chat_board(since: datetime | None = None, limit: int = 25) -> list[tuple[int, str, str, int]]:
+    """[(chat, nomi, username, raundlar)]: tugagan raundlar soni bo'yicha; bot admin bo'lmagan guruh chiqmaydi."""
+    q = (select(CrocRound.chat_id, Group.title, Group.username, func.count())
+         .join(Group, Group.chat_id == CrocRound.chat_id)
+         .where(CrocRound.status != "active", Group.bot_ok.is_(True)))
+    if since is not None:
+        q = q.where(CrocRound.ended_at >= since)
+    q = q.group_by(CrocRound.chat_id, Group.title, Group.username).order_by(func.count().desc(), CrocRound.chat_id)
+    async with Session() as s:
+        return [(c, t or "", u or "", n) for c, t, u, n in (await s.execute(q.limit(limit))).all()]
+
+
+async def croc_stats(uid: int, chat: int) -> dict:
+    """/mystats: {"chat": (boshlovchi bo'lgan, tushuntirgan, topgan), "all": (...), "place": guruhdagi o'rni yoki 0}."""
+    ended = CrocRound.status != "active"
+    cols = (func.sum(case((CrocRound.host_id == uid, 1), else_=0)),
+            func.sum(case(((CrocRound.host_id == uid) & (CrocRound.status == "guessed"), 1), else_=0)),
+            func.sum(case((CrocRound.winner_id == uid, 1), else_=0)))
+    mine = ended & ((CrocRound.host_id == uid) | (CrocRound.winner_id == uid))
+    async with Session() as s:
+        here = (await s.execute(select(*cols).where(mine, CrocRound.chat_id == chat))).one()
+        every = (await s.execute(select(*cols).where(mine))).one()
+        here = tuple(int(x or 0) for x in here)
+        place = 0
+        if here[2]:
+            sub = (select(CrocRound.winner_id, func.count().label("n"))
+                   .where(CrocRound.chat_id == chat, CrocRound.status == "guessed")
+                   .group_by(CrocRound.winner_id).subquery())
+            place = 1 + (await s.scalar(select(func.count()).select_from(sub).where(sub.c.n > here[2])) or 0)
+    return {"chat": here, "all": tuple(int(x or 0) for x in every), "place": place}
+
+
+async def croc_mode_chats() -> set[int]:
+    """Krokodil tanlangan guruhlar (settings game_mode = "croc"; ponytail: hamma guruh o'qiladi - bir necha yuz)."""
+    async with Session() as s:
+        rows = (await s.execute(select(Group.chat_id, Group.settings))).all()
+    return {c for c, st in rows if (st or {}).get("game_mode") == "croc"}

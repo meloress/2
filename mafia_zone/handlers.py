@@ -11,7 +11,7 @@ from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
 from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.types import CallbackQuery, ChatMemberUpdated, CopyTextButton, ErrorEvent, FSInputFile, LabeledPrice, PreCheckoutQuery, InlineKeyboardButton as Btn, InlineKeyboardMarkup as Kb, InlineQuery, InlineQueryResultArticle, InlineQueryResultPhoto, InputTextMessageContent, Message, WebAppInfo
 
-from . import config, db, moderation, pro, runner, texts, vidjet
+from . import config, crocodile, db, moderation, pro, runner, texts, vidjet
 from .engine.game import CONFIRM, DAY, FINISHED, NIGHT, VOTING
 from .engine.roles import MAFIA, NEUTRAL, ROLES, TOWN
 from .engine.setup import CORE
@@ -337,13 +337,16 @@ FLAGS = ("items", "afk", "confirm", "rank_tag", "role_emoji")
 
 def settings_text(s: dict) -> str:
     lines = "\n".join(f"{label}: <b>{texts.dur(s[k])}</b>" for k, label in TIMERS.items())
-    return f"⚙️ <b>Guruh sozlamalari</b> (keyingi o'yindan kuchga kiradi)\n\n{lines}"
+    mode = "🐊 Krokodil" if s.get("game_mode") == "croc" else "Mafiya"
+    return f"⚙️ <b>Guruh sozlamalari</b> (keyingi o'yindan kuchga kiradi)\n\n🎮 O'yin: <b>{mode}</b>\n{lines}"
 
 
 def settings_kb(s: dict) -> Kb:
     # telefonda o'rtadagi tugma kichik: qiymat sig'maydi - u xabar matnida (settings_text), tugmada faqat nom
-    rows = [[Btn(text="➖", callback_data=f"s:{k}:-"), Btn(text=label, callback_data=f"s:{k}:i"),
-             Btn(text="➕", callback_data=f"s:{k}:+")] for k, label in TIMERS.items()]
+    mode = "🐊 Krokodil" if s.get("game_mode") == "croc" else "Mafiya"
+    rows = [[Btn(text=f"🎮 O'yin: {mode}", callback_data="s:mode")]]  # 🐊 Krokodil <-> Mafiya (crocodile.switch)
+    rows += [[Btn(text="➖", callback_data=f"s:{k}:-"), Btn(text=label, callback_data=f"s:{k}:i"),
+              Btn(text="➕", callback_data=f"s:{k}:+")] for k, label in TIMERS.items()]
     rows.append([Btn(text=f"🎒 Buyumlar: {'✅' if s['items'] else '❌'}", callback_data="s:items")])
     rows.append([Btn(text=f"😴 AFK chiqarish: {'✅' if s['afk'] else '❌'}", callback_data="s:afk")])
     rows.append([Btn(text=f"🪢 Osishni tasdiqlash: {'✅' if s['confirm'] else '❌'}", callback_data="s:confirm")])
@@ -366,7 +369,9 @@ def mod_kb(s: dict) -> Kb:
                              Btn(text="➕", callback_data=f"s:{k}:+")]
     return Kb(inline_keyboard=[
         [Btn(text=f"🔗 Reklama tozalash: {on('mod_ads')}", callback_data="s:mod_ads")],
-        [Btn(text=f"🤬 So'kinish → mute: {on('mod_swear')}", callback_data="s:mod_swear")],
+        [Btn(text=f"🔗 Reklama uchun: {texts.MOD_ACTS[s['mod_ads_act']]}", callback_data="s:mod_ads_act")],
+        [Btn(text=f"🤬 So'kinish tozalash: {on('mod_swear')}", callback_data="s:mod_swear")],
+        [Btn(text=f"🤬 So'kinish uchun: {texts.MOD_ACTS[s['mod_swear_act']]}", callback_data="s:mod_swear_act")],
         step("mod_swear_min", "⏱ Mute"), step("mod_warn_max", "⚠️ Warn → ban"),
         [Btn(text=f"📣 /report: {on('mod_report')}", callback_data="s:mod_report")],
         [Btn(text=f"🤖 Bot qo'shish taqiqi: {on('mod_bots')}", callback_data="s:mod_bots")],
@@ -444,9 +449,17 @@ async def cb_settings(cq: CallbackQuery, bot: Bot):
             await _call(m.delete)
         return await cq.answer()
     s = await db.group_settings(chat)
-    if key == "mod" or key in MOD_FLAGS or key in ("mod_swear_min", "mod_warn_max"):  # 🛡 Moderatsiya
-        if key in MOD_FLAGS:
+    if key == "mode":  # 🎮 Mafiya <-> 🐊 Krokodil: ro'yxat/o'yin yoki raund ketayotganda - yo'q
+        if err := await crocodile.switch(bot, chat, s):
+            return await alert(cq, err)
+        await _settings_kb(cq, chat, settings_kb(s), s)
+        return await cq.answer()
+    if key == "mod" or key in MOD_FLAGS or key in ("mod_swear_min", "mod_warn_max", "mod_ads_act", "mod_swear_act"):
+        if key in MOD_FLAGS:  # 🛡 Moderatsiya
             s[key] = not s.get(key)
+        elif key in ("mod_ads_act", "mod_swear_act"):  # jazo: ogohlantirish -> mute -> ban -> ogohlantirish
+            acts = list(texts.MOD_ACTS)
+            s[key] = acts[(acts.index(s[key]) + 1) % len(acts) if s[key] in acts else 0]
         elif key == "mod_swear_min":
             if parts[-1] == "i":
                 return await cq.answer(f"So'kinish uchun mute: {texts.mod_dur(s[key] * 60)}")
@@ -1594,7 +1607,7 @@ async def nudge_idle(bot: Bot) -> None:
         return
     for chat in await db.idle_groups(t - timedelta(seconds=config.NUDGE_GAP)):
         at, msgs = config.NUDGE.get(chat, (0, config.NUDGE_MSGS))
-        if (chat in RUNNERS or ts - max(at, _BUSY.get(chat, 0)) < config.NUDGE_GAP or msgs < config.NUDGE_MSGS):
+        if (chat in RUNNERS or chat in crocodile.CROC or ts - max(at, _BUSY.get(chat, 0)) < config.NUDGE_GAP or msgs < config.NUDGE_MSGS):
             continue
         config.NUDGE[chat] = [ts, 0]  # yuborilmasa ham: chiqarilgan/huquqsiz guruh har daqiqa so'ralmasin
         if chat not in _RIGHTS_OK:  # huquqsiz guruhda /game baribir ishlamaydi (need_rights)
@@ -1911,6 +1924,7 @@ async def on_bot_member(upd: ChatMemberUpdated, bot: Bot):
         _RIGHTS_MSG.pop(chat, None)
         if r := RUNNERS.get(chat):
             await r.abort()
+        await crocodile.drop(chat)
         who = getattr(upd, "from_user", None)  # shaxsiy chatda botni bloklash ham shu yerga keladi - u guruh emas
         if upd.chat.type in GROUP_TYPES and old not in ("left", "kicked") and who and not who.is_bot:
             await send(bot, who.id, texts.bot_removed(upd.chat.title or ""), Kb(inline_keyboard=[[add_btn(texts.BOT_BACK_BTN)]]))
@@ -1948,6 +1962,7 @@ async def on_migrate(msg: Message):
         config.NUDGE[msg.migrate_to_chat_id] = n
     if r := RUNNERS.get(msg.chat.id):
         await r.move(msg.migrate_to_chat_id)
+    await crocodile.move(getattr(msg, "bot", None), msg.chat.id, msg.migrate_to_chat_id)
 
 
 WELCOME_IMG = Path(__file__).resolve().parent / "welcome.jpg"
@@ -2027,6 +2042,8 @@ def may_write(game, uid: int | None, text: str, admin: bool) -> bool:
 
 @router.message(GROUPS)  # tahrirlar ataylab tekshirilmaydi: raqam -> matn fishkasi
 async def on_group_message(msg: Message, bot: Bot):
+    if msg.chat.id in crocodile.ROUNDS and await crocodile.on_text(msg, bot):  # 🐊 to'g'ri javob / so'z aytildi
+        return
     r = RUNNERS.get(msg.chat.id)
     if not r or not r.game or r.game.phase == FINISHED:
         return  # lobbi va o'yindan tashqari - erkin

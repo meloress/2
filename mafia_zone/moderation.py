@@ -458,9 +458,7 @@ async def auto(msg: Message, bot: Bot) -> bool:
     if s.get("mod_swear") and is_swear(text, extra_words()):
         if not await _call(msg.delete):
             return False  # o'chirib bo'lmadi (huquq yo'q) - jazo ham yo'q
-        secs = int(s["mod_swear_min"]) * 60
-        if await mute(bot, chat, uid, secs):
-            await send(bot, chat, texts.mod_swear_muted(_who(msg.from_user), secs), unmute_kb(uid))
+        await punish(bot, chat, msg.from_user, s, s.get("mod_swear_act") or "mute", "so'kingani", "so'kinish")
         return True
     if s.get("mod_ads"):
         from . import runner
@@ -475,14 +473,30 @@ async def auto(msg: Message, bot: Bot) -> bool:
         if reason:
             if not await _call(msg.delete):
                 return False
-            n = await db.add_warn(chat, uid, texts.MOD_WHY[reason], None)
-            mx = int(s["mod_warn_max"])
-            if n >= mx and await ban(bot, chat, uid):
-                await send(bot, chat, texts.mod_warn_ban(_who(msg.from_user), mx))
-            else:
-                await send(bot, chat, texts.mod_ad_warned(_who(msg.from_user), min(n, mx), mx))
+            await punish(bot, chat, msg.from_user, s, s.get("mod_ads_act") or "warn", "reklama", texts.MOD_WHY[reason])
             return True
     return False
+
+
+async def punish(bot: Bot, chat: int, user, s: dict, act: str, why: str, reason: str) -> None:
+    """Avtomatik jazo (guruh sozlamasi mod_ads_act / mod_swear_act): mute (mod_swear_min daqiqa) / ban /
+    warn (mod_warn_max tasida ban). Huquq yetmay bajarilmasa - xabar ham yo'q."""
+    uid, who = user.id, _who(user)
+    if act == "mute":
+        secs = int(s["mod_swear_min"]) * 60
+        if await mute(bot, chat, uid, secs):
+            await send(bot, chat, texts.mod_swear_muted(who, secs, why), unmute_kb(uid))
+    elif act == "ban":
+        if await ban(bot, chat, uid):
+            await send(bot, chat, texts.mod_auto_banned(who, why))
+    else:
+        n = await db.add_warn(chat, uid, reason, None)
+        mx = int(s["mod_warn_max"])
+        if n >= mx and await ban(bot, chat, uid):
+            await send(bot, chat, texts.mod_warn_ban(who, mx))
+        else:
+            warned = texts.mod_ad_warned if why == "reklama" else texts.mod_swear_warned
+            await send(bot, chat, warned(who, min(n, mx), mx))
 
 
 # ---------- /report ----------
