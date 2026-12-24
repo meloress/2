@@ -376,7 +376,9 @@ async def on_text(msg: Message, bot: Bot) -> bool:
         return bool(text) and leaks(text, r.word) and await end(bot, r, "cancelled")
     if not text or len(text) > 100 or not r.talked:  # boshlovchi hali yozmagan: so'zni lichkada aytib bo'lmasin
         return False
-    if matches(text, r.word):
+    if matches(text, r.word):  # yuqorida await yo'q: bu yerga faqat g'olib yetadi
+        # xabar effekti (konfetti) guruhda ishlamaydi (Telegram: faqat shaxsiy chat) - o'rniga katta 🎉 reaksiya
+        spawn(_call(bot.set_message_reaction, r.chat, msg.message_id, [ReactionTypeEmoji(emoji="🎉")], is_big=True))
         return await end(bot, r, "guessed", msg.from_user)
     if msg.from_user.id not in r.near and near(text, r.word):
         r.near.add(msg.from_user.id)

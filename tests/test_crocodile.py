@@ -43,7 +43,7 @@ class Bot:
         return NS(status="member")
 
     async def set_message_reaction(self, chat_id, message_id, reaction=None, **kw):
-        self.menus.append(("react", chat_id, message_id, reaction[0].emoji))
+        self.menus.append(("react", chat_id, message_id, reaction[0].emoji) + (("big",) if kw.get("is_big") else ()))
         return True
 
 
@@ -202,6 +202,8 @@ def test_round_one_winner_priority_and_rating():
         n = len(bot.sent)
         got = await asyncio.gather(cr.on_text(gmsg(cid, a, "Olma!"), bot), cr.on_text(gmsg(cid, b, "olma"), bot))
         assert got == [True, False] and cid not in cr.ROUNDS  # bir vaqtda ikki to'g'ri javob - bitta g'olib
+        await asyncio.sleep(0.05)  # g'olib xabariga bitta katta 🎉 reaksiya
+        assert [m for m in bot.menus if m[0] == "react"][1:] == [("react", cid, 77, "🎉", "big")]
         won = [x for x in bot.sent[n:] if "taxmin qildi" in x[1]]
         assert len(won) == 1 and "U" + str(a) in won[0][1]
         assert won[0][2].inline_keyboard[0][0].callback_data == "cr:host"
