@@ -27,7 +27,7 @@ router = Router()
 
 ROUND_SEC = 300  # raund davomiyligi
 FIRST_SEC = 5  # g'olibning keyingi boshlovchi bo'lish ustunligi
-IDLE_SEC = 60  # boshlovchi shuncha soniya guruhga hech narsa yozmasa - raund tugaydi (status "idle")
+IDLE_SEC = 60  # boshlovchi shuncha soniya guruhga yozmasa va so'zni almashtirmasa - raund tugaydi (status "idle")
 TOP_N = 25
 WORD_MAX = 40
 WORDS_FILE = Path(__file__).resolve().parent / "croc_words.txt"
@@ -70,7 +70,7 @@ class Round:
     msg: int = 0
     task: asyncio.Task | None = None
     username: str | None = None  # ismi ko'rinmasa - @username (_mention)
-    last: float = 0.0  # boshlovchining oxirgi xabari (time.time()); 0 - raund boshlangan vaqt
+    last: float = 0.0  # boshlovchining oxirgi xabari yoki "Yangi so'z"i (time.time()); 0 - raund boshlangan vaqt
     talked: bool = False  # boshlovchi guruhga biror narsa yozdimi: yozmaguncha taxminlar hisobga olinmaydi
     near: set = field(default_factory=set)  # 🔥 "yaqin" olgan o'yinchilar (har biriga bir marta)
 
@@ -565,6 +565,7 @@ async def cb_croc(cq: CallbackQuery, bot: Bot):
             r.word = pick(chat, r.seen)
             r.seen.append(r.word)
             r.changes += 1
+            r.last = time.time()  # so'z almashtirdi - AFK emas, IDLE_SEC qaytadan (egasining talabi 2026-12-24)
             spawn(db.croc_set(r.id, word=r.word, changes=r.changes))
         return await cq.answer(texts.croc_word(r.word), show_alert=True)
     if act == "host":

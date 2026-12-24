@@ -275,6 +275,16 @@ def test_new_word_unlimited_stop_and_timeout():
             assert cid not in cr.ROUNDS and idle[-1][2].inline_keyboard[0][0].callback_data == "cr:host"
         finally:
             cr.IDLE_SEC = old_idle
+        # "Yangi so'z" jimlik hisobini qaytadan boshlaydi, "So'zni ko'rish" - yo'q; taxminlar baribir yopiq
+        await cr.start(bot, chat(cid), user(host))
+        r2 = cr.ROUNDS[cid]
+        r2.last = old = time.time() - 50
+        await cr.cb_croc(CQ(cid, host, f"cr:see:{r2.id}"), bot)
+        await cr.cb_croc(CQ(cid, a, f"cr:new:{r2.id}"), bot)  # begona bosdi
+        assert r2.last == old
+        await cr.cb_croc(CQ(cid, host, f"cr:new:{r2.id}"), bot)
+        assert time.time() - r2.last < 5 and not r2.talked
+        await cr.end(bot, r2, "stopped")
         q = CQ(cid, host, f"cr:see:{r.id}")  # tugagan raund tugmasi
         await cr.cb_croc(q, bot)
         assert q.answers == [(texts.CROC_ENDED, True)]

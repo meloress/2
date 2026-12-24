@@ -1752,7 +1752,7 @@ CROC_RULES = (
     "Birinchi to'g'ri yozgan g'olib bo'ladi; bir harf xato bo'lsa, bot 🔥 qo'yadi — juda yaqin!\n"
     "4. Boshlovchi guruhga birinchi xabarini yozmaguncha taxminlar hisobga olinmaydi.\n"
     "5. G'olibda keyingi boshlovchi bo'lish uchun 5 soniya bor, keyin «🖐» tugmasini birinchi bosgan boshlovchi bo'ladi.\n"
-    "6. Raund 5 daqiqa. Topilmasa, so'z e'lon qilinadi. Boshlovchi 1 daqiqa hech narsa yozmasa, raund tugaydi.\n"
+    "6. Raund 5 daqiqa. Topilmasa, so'z e'lon qilinadi. Boshlovchi 1 daqiqa hech narsa yozmasa va so'zni almashtirmasa, raund tugaydi.\n"
     "7. «⏭ Yangi so'z» — boshlovchi so'zni xohlagancha almashtira oladi.\n\n"
     "🏆 Topganga 1 ball, so'zi topilgan boshlovchiga 1 ball (alohida hisob). Mukofot yo'q — o'yin zavq uchun.")
 CROC_HELP = (
