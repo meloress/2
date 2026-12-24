@@ -440,6 +440,28 @@ def test_dispatcher_croc_group_blocks_mafia_and_plays():
         assert sent()[-1].text == texts.CROC_NOT_HERE and 105 in deleted()
         await dp.feed_update(bot, upd(mafia, a, "olma", 6))  # mafiya guruhida oddiy xabar - hech narsa
         assert sent()[-1].text == texts.CROC_NOT_HERE
+
+        # birinchi yozgan g'olib: birinchisining moderatsiya sozlamalari bazadan sekin kelsa ham (kesh eskirgan payt)
+        cid2, b = -870_012, BASE + 53
+        cr.CROC.add(cid2)
+        handlers._RIGHTS_OK.add(cid2)
+        await dp.feed_update(bot, upd(cid2, host, "/start", 20))
+        await settle(lambda: cid2 in cr.ROUNDS)
+        await dp.feed_update(bot, upd(cid2, host, "qizil meva", 21))
+        rid, real, delays = cr.ROUNDS[cid2].id, db.group_settings, [0.3]
+
+        async def slow(*args, **kw):
+            await asyncio.sleep(delays.pop() if delays else 0)
+            return await real(*args, **kw)
+        moderation.forget(cid2)
+        db.group_settings = slow
+        try:
+            await asyncio.gather(dp.feed_update(bot, upd(cid2, a, "olma", 22)), dp.feed_update(bot, upd(cid2, b, "olma", 23)))
+        finally:
+            db.group_settings = real
+        assert not delays and cid2 not in cr.ROUNDS
+        won = [m.text for m in sent() if m.chat_id == cid2 and "taxmin qildi" in m.text]
+        assert len(won) == 1 and str(a) in won[0] and str(b) not in won[0]
     run(t)
 
 

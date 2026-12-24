@@ -60,11 +60,16 @@ async def drop_commands(handler, msg: Message, data):
             _CHANNEL_WARN[msg.chat.id] = now
             await send(data["bot"], msg.chat.id, texts.AS_CHANNEL)
         return
+    # 🐊 javob birinchi await'dan oldin tekshiriladi: xabarlar parallel ishlanadi, moderatsiya bazani/Telegramni kutib
+    # qolsa, keyin yozgan odam oldinga o'tib g'olib bo'lardi. Moderatsiya baribir pastda ishlaydi.
+    croc = getattr(msg.chat, "id", None) in crocodile.ROUNDS and await crocodile.on_text(msg, data["bot"])
     try:
         if await moderation.auto(msg, data["bot"]):  # 🛡 reklama/so'kinish o'chirildi - boshqa handlerlarga o'tmaydi
             return
     except Exception:
         log.exception("moderatsiya")
+    if croc:  # to'g'ri javob / boshlovchi so'zni aytdi
+        return
     r = RUNNERS.get(getattr(msg.chat, "id", None))
     if not (msg.text or "").startswith("/") and not (
             getattr(msg, "new_chat_members", None) or getattr(msg, "left_chat_member", None)
@@ -2052,8 +2057,6 @@ def may_write(game, uid: int | None, text: str, admin: bool) -> bool:
 
 @router.message(GROUPS)  # tahrirlar ataylab tekshirilmaydi: raqam -> matn fishkasi
 async def on_group_message(msg: Message, bot: Bot):
-    if msg.chat.id in crocodile.ROUNDS and await crocodile.on_text(msg, bot):  # 🐊 to'g'ri javob / so'z aytildi
-        return
     r = RUNNERS.get(msg.chat.id)
     if not r or not r.game or r.game.phase == FINISHED:
         return  # lobbi va o'yindan tashqari - erkin

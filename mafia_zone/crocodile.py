@@ -365,7 +365,8 @@ async def end(bot: Bot, r: Round, status: str, winner=None) -> bool:
 
 
 async def on_text(msg: Message, bot: Bot) -> bool:
-    """Guruh xabari (handlers.on_group_message): to'g'ri javob yoki boshlovchi so'zni aytdi. True - xabar ishlandi."""
+    """Guruh xabari (handlers.drop_commands, eng boshida): to'g'ri javob yoki boshlovchi so'zni aytdi. True - xabar ishlandi.
+    end() gacha await qo'shmang: birinchi yozgan g'olib bo'lishi shunga bog'liq."""
     r = ROUNDS.get(msg.chat.id)
     text = msg.text or ""
     if not r or not _real(msg) or getattr(msg, "forward_origin", None) or getattr(msg, "via_bot", None) \
