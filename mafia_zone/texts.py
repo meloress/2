@@ -624,7 +624,7 @@ def morning(g: Game, ev: list[Event]) -> tuple[list[str], list[tuple[int, str]]]
                       f"👨‍🦳 Siz himoyalagan <b>{n(e.target)}</b>ni dordan qutqardingiz!")
                      for u, kind in e.data["by"]]  # himoyachining o'ziga ham
         elif k == "tulki":
-            pub.append(f"🦊 {w(e.uid)} ayyorlik qildi: unga birinchi ovoz bergan {w(e.target)} ham u bilan ketdi!")
+            pub.append(f"{w(e.uid)} ayyorlik qildi: unga birinchi ovoz bergan {w(e.target)} ham u bilan ketdi!")
         elif k == "suitsid_won":
             pub.append(f"{role('suitsid')} aynan shuni istagan edi — <b>{pm(g, e.target)}</b> g'olib bo'ldi!")
         elif k == "blocked":

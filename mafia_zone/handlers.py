@@ -1884,11 +1884,15 @@ async def cmd_give(msg: Message, command: CommandObject):
     await msg.answer("✅")
 
 
+def _reply_id(msg: Message) -> int | None:
+    return msg.reply_to_message.message_id if msg.reply_to_message else None
+
+
 @router.message(PRIVATE, F.sticker | F.animation | F.voice | F.video_note)
 async def on_private_media(msg: Message):
     """O'lgan o'yinchining stikeri/GIF/ovozli xabari narigi dunyodagilarga boradi."""
     if r := PLAYING.get(msg.from_user.id):
-        await r.on_private_media(msg.from_user.id, msg.message_id)
+        await r.on_private_media(msg.from_user.id, msg.message_id, _reply_id(msg))
 
 
 @router.message(PRIVATE, F.text)
@@ -1896,7 +1900,8 @@ async def on_private_text(msg: Message):
     if (ask := ASK.pop(msg.from_user.id, None)) and not msg.text.startswith("/"):
         return await _answer_ask(msg, ask)
     r = PLAYING.get(msg.from_user.id)
-    if r and not msg.text.startswith("/") and await r.on_private_text(msg.from_user.id, msg.text, msg.entities):
+    if r and not msg.text.startswith("/") and await r.on_private_text(msg.from_user.id, msg.text, msg.entities,
+                                                                      msg.message_id, _reply_id(msg)):
         return
     if not r:
         await msg.answer(texts.start_pm())

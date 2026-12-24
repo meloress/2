@@ -375,6 +375,9 @@ class Runner:
         self.confirm_shown: tuple[int, int] | None = None  # guruh xabaridagi 👍/👎 sonlari (keraksiz tahrir bo'lmasin)
         self.task: asyncio.Task | None = None
         self.last_words: dict[int, float] = {}
+        # o'yinchilar chatlari (👻 / mafiya / Komissar-Serjant / 💞), har xabar: uid -> uning shaxsiy chatidagi nusxa
+        # id'lari (reply uchun; xotirada, restartda yo'qoladi)
+        self.relayed: list[dict[int, list[int]]] = []
         RUNNERS[chat_id] = self
 
     # ---------- lobby ----------
@@ -1012,7 +1015,19 @@ class Runner:
             del self.last_words[uid]
             await send(self.bot, uid, texts.LAST_WORDS_TIMEOUT)
 
-    async def on_private_media(self, uid: int, msg_id: int) -> bool:
+    def _relay_post(self, uid: int, msg_id: int | None, reply_to: int | None):
+        """Yangi xabar yozuvi (post) va reply qilingan eski xabar yozuvi (src): har kimda o'z nusxasiga reply bo'ladi."""
+        src = next((m for m in reversed(self.relayed) if reply_to in m.get(uid, ())), {}) if reply_to else {}
+        post = {uid: [msg_id]} if msg_id else {}
+        self.relayed.append(post)
+        return post, src
+
+    async def _relay_send(self, d: int, text: str, post: dict, src: dict) -> None:
+        m = await send(self.bot, d, text, reply_to=src[d][-1] if src.get(d) else None)
+        if m:
+            post.setdefault(d, []).append(m.message_id)
+
+    async def on_private_media(self, uid: int, msg_id: int, reply_to: int | None = None) -> bool:
         """👻 O'liklar chatiga stiker/GIF/ovozli/dumaloq video: har o'likka sarlavha + nusxa (egasining talabi 2026-12-15)."""
         g = self.game
         p = g.get(uid) if g else None
@@ -1021,13 +1036,16 @@ class Runner:
         if not pro.is_pro(uid):  # faqat Pro (egasining talabi 2026-12-15); matn hammaga
             await send(self.bot, uid, texts.GHOST_MEDIA_PRO, Kb(inline_keyboard=[[pro_btn()]]))
             return True
+        post, src = self._relay_post(uid, msg_id, reply_to)
         for d in g.players:
             if not d.alive and d.uid != uid and d.uid < FAKE_BASE:
-                await send(self.bot, d.uid, texts.ghost(texts.pm(g, p.uid), ""))
-                await _call(self.bot.copy_message, d.uid, uid, msg_id)
+                await self._relay_send(d.uid, texts.ghost(texts.pm(g, p.uid), ""), post, src)
+                if m := await _call(self.bot.copy_message, d.uid, uid, msg_id):
+                    post.setdefault(d.uid, []).append(m.message_id)  # oxirgisi - reply shu nusxaga
         return True
 
-    async def on_private_text(self, uid: int, text: str, entities=None) -> bool:
+    async def on_private_text(self, uid: int, text: str, entities=None, msg_id: int | None = None,
+                              reply_to: int | None = None) -> bool:
         """text - oddiy matn (mantiq uchun); ko'rsatishda texts.said: premium emoji saqlanadi."""
         g = self.game
         if not g:
@@ -1044,24 +1062,27 @@ class Runner:
             q = g.partner(uid)  # talabi 2026-12-14) - paralar o'yinida faqat jufti bilan gaplashadi (mafiya chati ham yo'q)
             body = text.lstrip("+").lstrip()
             if q and q.alive and body:
-                await send(self.bot, q.uid, texts.partner_msg(texts.pm(g, p.uid), texts.said(text, entities, len(text) - len(body))))
+                await self._relay_send(q.uid, texts.partner_msg(texts.pm(g, p.uid), texts.said(text, entities, len(text) - len(body))),
+                                       *self._relay_post(uid, msg_id, reply_to))
                 await send(self.bot, uid, texts.PARTNER_SENT)
             else:
                 await send(self.bot, uid, texts.NO_PARTNER)
             return True
         if p and not p.alive:  # 👻 o'liklar chati
+            post, src = self._relay_post(uid, msg_id, reply_to)
             for d in g.players:
                 if not d.alive and d.uid != uid:
-                    await send(self.bot, d.uid, texts.ghost(texts.pm(g, p.uid), texts.said(text, entities)))
+                    await self._relay_send(d.uid, texts.ghost(texts.pm(g, p.uid), texts.said(text, entities)), post, src)
             return True
         if g.phase != NIGHT or not p or not (p.team == MAFIA or p.role in ("komissar", "serjant")):
             return False
+        post, src = self._relay_post(uid, msg_id, reply_to)
         for m in g.teammates(uid):
             if m.alive:
-                await send(self.bot, m.uid, texts.relay(texts.pm(g, p.uid), texts.said(text, entities)))
+                await self._relay_send(m.uid, texts.relay(texts.pm(g, p.uid), texts.said(text, entities)), post, src)
         dn = g.by_role("donishmand")
         if dn and dn.uid != uid:
-            await send(self.bot, dn.uid, texts.overheard(texts.said(text, entities)))
+            await self._relay_send(dn.uid, texts.overheard(texts.said(text, entities)), post, src)
         return True
 
     async def move(self, new_id: int) -> None:

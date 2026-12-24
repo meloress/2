@@ -1378,6 +1378,92 @@ def test_ghost_media_goes_to_the_dead():
     asyncio.run(go())
 
 
+class ReplyBot(FakeBot):
+    def __init__(self):
+        super().__init__()
+        self._id, self.log = 1000, []
+
+    async def send_message(self, chat_id, text, **kw):
+        m = await super().send_message(chat_id, text, **kw)
+        rp = kw.get("reply_parameters")
+        self.log.append((chat_id, m.message_id, rp and rp.message_id))
+        return m
+
+    async def copy_message(self, chat_id, from_chat_id, message_id, **kw):
+        self._id += 1
+        self.log.append((chat_id, self._id, None))
+        return SimpleNamespace(message_id=self._id)
+
+    def take(self):
+        out, self.log = self.log, []
+        return out
+
+
+def test_ghost_reply_points_to_each_ones_own_copy():
+    """Narigi dunyoda reply: muallifda o'z xabariga, boshqalarda o'z nusxasiga; nusxasi yo'qda - oddiy xabar."""
+    from datetime import timedelta
+    from mafia_zone.engine.game import Game
+
+    async def go():
+        bot = ReplyBot()
+        r = runner.Runner(bot, -4649, {})
+        r.game = Game.create(-4649, [(i, f"p{i}") for i in range(1, 7)], 3)
+        for u in (1, 2, 3):
+            r.game.get(u).alive = False
+        await r.on_private_text(1, "salom", None, 10)
+        ids = {c: i for c, i, rep in bot.take() if rep is None}
+        assert set(ids) == {2, 3}
+        r.game.get(4).alive = False  # keyin o'lgan: eski xabar unda yo'q
+        await r.on_private_text(2, "javob", None, 20, ids[2])
+        got = bot.take()
+        assert {c: rep for c, _, rep in got} == {1: 10, 3: ids[3], 4: None}
+        await r.on_private_text(1, "javobga javob", None, 11, next(i for c, i, _ in got if c == 1))
+        assert {c: rep for c, _, rep in bot.take()} == {2: 20, 3: got[1][1], 4: got[2][1]}
+        await r.on_private_text(3, "begona xabarga reply", None, 30, 999)
+        assert all(rep is None for *_, rep in bot.take())
+        pro.set_user(1, db.now() + timedelta(days=3), None, 1)
+        try:
+            await r.on_private_media(1, 12, 11)  # o'z xabariga reply qilgan stiker
+        finally:
+            pro.set_user(1, None, None)
+        media = [x for x in bot.take() if x[0] in (2, 3)]
+        assert media[0][2] and media[1][2] is None  # sarlavha reply, keyin nusxa
+        for head_or_copy in media[:2]:  # sarlavhaga ham, stikerga ham reply bo'ladi -> 3 da stiker nusxasiga
+            await r.on_private_text(2, "zo'r", None, 21, head_or_copy[1])
+            assert {c: rep for c, _, rep in bot.take()}[3] == media[3][1]
+        r.close()
+
+    asyncio.run(go())
+
+
+def test_night_and_couple_chat_replies():
+    """Mafiya tungi chati, Donishmand (ismsiz) va 💞 juftlar chatida ham reply har kimning o'z nusxasiga."""
+    from mafia_zone.engine.game import Game
+
+    async def go():
+        bot = ReplyBot()
+        r = runner.Runner(bot, -4650, {})
+        g = r.game = Game.create(-4650, [(i, f"p{i}") for i in range(1, 7)], 3)
+        for u, role in zip(range(1, 7), ("don", "mafiya", "donishmand", "komissar", "serjant", "tinch")):
+            g.get(u).role = role
+        assert g.phase == NIGHT
+        for a, b, reader in ((1, 2, 3), (4, 5, 3)):  # mafiya; Komissar-Serjant
+            assert await r.on_private_text(a, "kimni?", None, 10)
+            ids = {c: i for c, i, rep in bot.take()}
+            assert set(ids) == {b, reader}
+            assert await r.on_private_text(b, "uni", None, 20, ids[b])
+            assert {c: rep for c, _, rep in bot.take()} == {a: 10, reader: ids[reader]}
+        assert not [t for c, t in bot.sent if c == 3 and "tg://user" in t]  # Donishmandga ism ochilmaydi
+        g.pairs = {1: 6, 6: 1}
+        await r.on_private_text(1, "+ salom", None, 11)
+        mid = next(i for c, i, _ in bot.take() if c == 6)
+        await r.on_private_text(6, "salom!", None, 60, mid)
+        assert (1, 11) in {(c, rep) for c, _, rep in bot.take()}
+        r.close()
+
+    asyncio.run(go())
+
+
 def test_couple_join_asks_gender_once():
     """Paralar ro'yxati: parasiz qo'shilganda guruhda faqat o'ziga jins tanlovi (bir marta); /couple juftiga yo'q."""
     from mafia_zone import handlers

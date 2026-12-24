@@ -540,8 +540,11 @@ def test_qorovul_saves_after_confirm():
 def test_tulki_takes_first_voter():
     g = mk("don", "tulki", "tinch", "tinch", "tinch", "tinch", "tinch")
     night(g)
-    vote(g, (3, 2), (4, 2), (5, 2))
+    ev = vote(g, (3, 2), (4, 2), (5, 2))
     assert not g.get(3).alive and g.get(2).won and g.get(4).alive
+    from mafia_zone import texts
+    line = next(t for t in texts.morning(g, ev)[0] if "ayyorlik" in t)
+    assert line.startswith("🦊") and line.count("🦊") == 1  # emoji rol nomida bor, ikkinchisi kerak emas
 
 
 def test_qaroqchi_vote_steal():
