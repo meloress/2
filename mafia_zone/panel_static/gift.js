@@ -13,7 +13,6 @@
   const BASE = SRC ? new URL(".", SRC) : new URL("static/", location.href);
   const VER = SRC ? new URL(SRC).search : "";
   const asset = (f) => new URL(f + VER, BASE).href;
-  const store = { get: (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* yo'q */ } } };
 
   // ---------- Telegram ----------
   function tg(type, data) {
@@ -418,7 +417,7 @@
 
   // ---------- "2026-yil siz bilan": quti oldidan shaxsiy hikoya (raqamlar: /api/gift -> year) ----------
   // k - plakat tuzilishi (gift.css .k-*), f - maydon rangi: tun (red, fir) va kun (sun, snow) almashadi
-  function slides(y) {
+  function slides(y, taken) {
     const S = [{ k: "city", f: "red", art: "tun", name: `${(USER.first_name || "Do'stim").slice(0, 24)},`, text: "2026-yil siz uchun qanday o'tdi?", sub: "Keling, eslaymiz…" }];
     if (!y.games) {
       S.push({ k: "cast", f: "fir", art: "cast", lead: "Siz hali birorta o'yin o'ynamadingiz.", text: "2027-yilda shaharda kutamiz!" });
@@ -439,7 +438,7 @@
       if (y.sent_d || y.sent_g) S.push({ k: "money", f: "sun", art: y.sent_d ? "money" : "gem", lead: "Do'stlaringizga", num: y.sent_d || y.sent_g,
         unit: y.sent_d ? "dollar" : "olmos", sub: "sovg'a qildingiz", dim: y.sent_d && y.sent_g ? `va ${fmt(y.sent_g)}` : "", dimPic: "gem" });
     }
-    S.push({ k: "box", f: "snow", last: true, lead: "2026-yilda biz bilan bo'lganingiz uchun rahmat!", text: "Endi esa — sizning sovg'angiz…" });
+    S.push({ k: "box", f: "snow", last: taken ? "Sovg'amni ko'rish" : "Sovg'ani ochish", lead: "2026-yilda biz bilan bo'lganingiz uchun rahmat!", text: "Endi esa — sizning sovg'angiz…" });
     S.forEach((s, i) => { // slayd tushib qolsa ham qo'shni ikki maydon bir xil rangda bo'lmasin
       const prev = i ? S[i - 1].f : "", next = i + 1 < S.length ? S[i + 1].f : "";
       if (s.f === prev) s.f = ["red", "sun", "fir", "snow"].find((c) => c !== prev && c !== next);
@@ -488,7 +487,7 @@
     if (s.p != null) { root.style.setProperty("--p", s.p); root.append(el("div", "level")); }
     if (s.art || s.last) { const a = img(src(s), "art"), on = () => a.classList.add("in"); root.append(a); if (a.decode) a.decode().then(on, on); else on(); }
     if (s.teams) root.append(teamBars(s.teams));
-    if (s.last) root.append(el("button", "btn s-go", "Sovg'ani ochish"));
+    if (s.last) root.append(el("button", "btn s-go", s.last));
     return { root, ready() { // yozuvlar o'lchangach rasmga qolgan joy: --free
       const W = copy.clientWidth - 40, H = root.clientHeight;
       late.forEach((f) => f(W, H));
@@ -496,8 +495,8 @@
       root.style.setProperty("--free", `${H - n.offsetTop - n.offsetHeight + (s.k === "role" && s.name ? parseInt(n.style.fontSize, 10) * 0.3 : 0)}px`); // shlyapa ism ustiga chiqadi
     } };
   }
-  async function story(y) { // o'zi o'tmaydi (egasi: to'liq o'qib chiqsin): o'ng tomon - keyingi, chap chetdan 30% - oldingi
-    const S = slides(y), root = $("story"), bars = $("bars"), host = $("slides"), next = $("next");
+  async function story(y, taken) { // o'zi o'tmaydi (egasi: to'liq o'qib chiqsin): o'ng tomon - keyingi, chap chetdan 30% - oldingi
+    const S = slides(y, taken), root = $("story"), bars = $("bars"), host = $("slides"), next = $("next");
     await Promise.race([Promise.all([fonts, load(src(S[0]))]), wait(1800)]); // birinchi plakat tayyor chiqsin
     return new Promise((done) => {
       let i = -1, over = false, last = 0;
@@ -525,7 +524,6 @@
       async function end(x, yy) {
         if (over) return;
         over = true;
-        store.set("gift-story", "1");
         removeEventListener("keydown", keys);
         [...host.children].forEach((n) => n.classList.add("old"));
         bars.hidden = $("skip").hidden = next.hidden = true;
@@ -554,7 +552,7 @@
 
   async function apply(j) {
     bot = j.bot || bot;
-    if (j.year && (j.status === "ready" || store.get("gift-story") !== "1")) await story(j.year);
+    if (j.year) await story(j.year, j.status === "taken"); // har kirganda: sovg'asini ochib bo'lgan ham yil natijalarini ko'radi
     heavy();
     await Promise.race([fonts, wait(1200)]);
     if (j.status === "ready") {

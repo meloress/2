@@ -150,7 +150,8 @@ def test_gift_mini_app(monkeypatch):
             j = await (await api(a, open=True)).json()
             assert j["status"] == "ok" and j["prize"] == "prot"
             assert j["parts"] == [["🛡", "Qalqon"], ["🌿", "Verbena"], ["📄", "Hujjat"]]
-            assert (await (await api(a)).json())["prize"] == "prot"  # holat: taken, sovg'a bilan
+            j = await (await api(a)).json()
+            assert j["prize"] == "prot" and "games" in j["year"]  # taken: sovg'a ham, yil natijalari ham
             assert (await (await api(a, open=True)).json())["status"] == "taken"
             assert told == [(a, "prot", 0, {})]  # botga xabar bir marta: guruhlariga yuborish tugmalari bilan
             demo = panel.make_token("giftdemo", owner, 60)
