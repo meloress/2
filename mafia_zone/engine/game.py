@@ -97,6 +97,7 @@ class Player:
     mute_day: int = 0  # shu kuni ovoz bera olmaydi (Qaroqchi o'g'irladi yoki Kezuvchi uxlatdi)
     slept: int = 0  # Kezuvchi uxlatgan kun: shu kunduzi guruhga yoza olmaydi (Pro ham; raqam va admin "!" mumkin)
     idle: int = 0  # AFK hisoblagich
+    afk: bool = False  # AFK uchun chiqarilgan: bu o'yin tarqatmadan olish shartida sanalmaydi (db.week_games)
     score: int = 0  # yashirin hissa balli: faqat o'yin oxirida g'oliblarni tartiblash uchun, hech qayerda ko'rsatilmaydi
     days: int = 0  # omon qolgan kunlar: ball teng bo'lsa ko'p yashagan yuqorida
 
@@ -858,7 +859,7 @@ class Game:
     def _kick_afk(self, ev: list) -> None:
         for p in self.alive():
             if self.afk_limit and p.idle >= self.afk_limit:
-                p.alive = False
+                p.alive, p.afk = False, True
                 ev.append(Event("afk", target=p.uid))
 
     def kill_player(self, uid: int) -> list[Event]:

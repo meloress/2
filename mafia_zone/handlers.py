@@ -609,6 +609,8 @@ async def cb_giveaway(cq: CallbackQuery, bot: Bot):
     # ochiq guruhda a'zo bo'lmagan ham xabarni ko'radi: tarqatma faqat a'zolarga (xato bo'lsa ham bermaymiz)
     if not in_chat(await _call(bot.get_chat_member, cq.message.chat.id, cq.from_user.id)):
         return await alert(cq, texts.GIVEAWAY_MEMBERS)
+    if me and (n := await db.week_games(gid, me.telegram_id)) < config.CLAIM_GAMES:
+        return await cq.answer(texts.giveaway_games(n), show_alert=True)  # aynan popup (egasining talabi), alert() emas
     g = await db.claim(gid, cq.from_user.id) if me else None
     if not g:  # oyna bo'lib chiqadi: olgan bo'lsa - shuni, bo'lmasa - tugagan
         took = any(uid == cq.from_user.id for uid, _ in await db.giveaway_takers(gid))

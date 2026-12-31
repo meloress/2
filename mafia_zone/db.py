@@ -525,6 +525,25 @@ async def giveaway_takers(gid: int) -> list[tuple[int, str]]:
         return [(uid, name or "?") for uid, name in rows]
 
 
+def _afk_kicked(game: dict, uid: int) -> bool:
+    """Saqlangan o'yin holatidan: uid AFK uchun chiqarilganmi. "afk" belgisi 2027-01-01 dan yoziladi, undan oldin
+    tugagan o'yinda - ketma-ket o'tkazib yuborgan tunlaridan bilinadi."""
+    p = next((p for p in game.get("players", ()) if p["uid"] == uid), {})
+    return p.get("afk", not p.get("alive", True) and 0 < game.get("afk_limit", 0) <= p.get("idle", 0))
+
+
+async def week_games(gid: int, uid: int) -> int:
+    """gid tarqatmasi tashlangan guruhda uid ning oxirgi CLAIM_DAYS kunda tugagan o'yinlari soni; AFK uchun
+    chiqarilgani sanalmaydi.
+    ponytail: AFK belgisi games.state dan o'qiladi (haftasiga bir necha o'n o'yin); og'irlashsa - game_players ga ustun."""
+    chat = select(Giveaway.chat_id).where(Giveaway.id == gid).scalar_subquery()
+    async with Session() as s:
+        states = (await s.scalars(select(GameRow.state).join(GamePlayer, GamePlayer.game_id == GameRow.id).where(
+            GamePlayer.user_id == uid, GamePlayer.chat_id == chat, GameRow.status == "finished",
+            GameRow.finished_at >= now() - timedelta(days=config.CLAIM_DAYS)))).all()
+    return sum(not _afk_kicked(st.get("game", {}), uid) for st in states)
+
+
 async def claim(gid: int, uid: int) -> Giveaway | None:
     """Ulush olish. Muvaffaqiyatli bo'lsa yangilangan Giveaway, aks holda None (tugagan/olgan/o'ziniki)."""
     from sqlalchemy.exc import IntegrityError

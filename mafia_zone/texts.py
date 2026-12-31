@@ -807,6 +807,11 @@ LATE_NIGHT = "⌛️ Kechikdingiz: tun tugagan, harakat qabul qilinmadi"
 GIVEAWAY_EARLY = "🤖 Juda tez bosdingiz - bu avtomatik bosishga o'xshaydi. Bu tarqatmadan ololmaysiz."
 
 
+def giveaway_games(n: int) -> str:
+    """Tarqatmadan olish sharti yetmadi; n - sanalgan o'yinlari (db.week_games)."""
+    return f"❌ 1 hafta davomida guruhda o'ynagan o'yinlaringiz {config.CLAIM_GAMES} ta bo'lishi kerak\nSizda: {n} ta"
+
+
 # ---------- para ----------
 COUPLE_HOW = "❌ Reply qilib yoki /couple @username yozing."
 COUPLE_LOCKED = "💍 Siz parani uzolmaysiz! Bu juftlik abadiy 😏"

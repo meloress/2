@@ -3,6 +3,8 @@ import asyncio
 from datetime import timedelta
 from types import SimpleNamespace
 
+import pytest
+
 from mafia_zone import config, db, handlers, pro, runner, texts
 
 runner.GLOBAL_INTERVAL = 0
@@ -20,6 +22,18 @@ async def set_games(uid: int, games: int) -> None:
     from sqlalchemy import update
     async with db.Session.begin() as s:
         await s.execute(update(db.User).where(db.User.telegram_id == uid).values(games=games))
+
+
+async def played(uid: int, n: int = 1, chat: int = -5, days_ago: float = 0, status: str = "finished",
+                 state: dict | None = None) -> None:
+    """uid shu guruhda n ta o'yin o'ynagan, ular days_ago kun oldin tugagan (db.finish_game yozadigan qatorlar)."""
+    async with db.Session.begin() as s:
+        rows = [db.GameRow(chat_id=chat, status=status, state=state or {}, finished_at=db.now() - timedelta(days=days_ago))
+                for _ in range(n)]
+        s.add_all(rows)
+        await s.flush()
+        s.add_all([db.GamePlayer(game_id=g.id, user_id=uid, chat_id=chat, role="tinch", team="town", alive=True, won=False)
+                   for g in rows])
 
 
 async def bal(uid: int) -> int:
@@ -484,8 +498,8 @@ def test_rob_negative_balance_steals_nothing():
     run(t())
 
 
-def test_new_accounts_send_and_claim_ref_paid_at_once():
-    """O'yin talablari yo'q: yangi profil yuboradi va tarqatmadan oladi; qayta bosish - oyna; taklif bonusi darhol."""
+def test_new_account_sends_repeat_claim_alert_ref_paid_at_once():
+    """Yuborishga o'yin talabi yo'q: yangi profil ham tarqatadi; olgan odam qayta bossa - oyna; taklif bonusi darhol."""
     async def t():
         a, b, inviter, friend = BASE + 1100, BASE + 1101, BASE + 1102, BASE + 1103
         await mkuser(a, 100)
@@ -501,7 +515,8 @@ def test_new_accounts_send_and_claim_ref_paid_at_once():
         assert await bal(a) == 90
         gid = max(g.id for g in [await db.get_giveaway(i) for i in range(1, 500)] if g)
         handlers._shown[gid] = 0.0  # avto-bosish tekshiruvi o'tsin
-        await mkuser(b, 0)  # 0 ta o'yin - baribir oladi
+        await mkuser(b, 0)
+        await played(b, 5)
         said = []
 
         async def answer(text=None, show_alert=False):
@@ -536,6 +551,7 @@ def test_fast_clicker_locked_out_of_giveaway():
         for u in (bot_user, human, outsider):
             await mkuser(u, 0)
             await set_games(u, 0)
+        await played(human, 5)
         m, _ = fake_msg(a)
         await handlers.cmd_send(m, FakeBot(), SimpleNamespace(args="20 10"))
         gid = max(handlers._shown)
@@ -567,6 +583,7 @@ def test_owner_fast_click_only_in_test_chat(monkeypatch):
         monkeypatch.setattr(config, "ADMIN_IDS", [owner])
         for u, money in ((a, 100), (owner, 0), (other, 0)):
             await mkuser(u, money)
+        await played(owner, 5)  # o'yinlar sharti egaga ham, sinov guruhida ham amal qiladi
         said = []
 
         class Members(FakeBot):
@@ -591,6 +608,140 @@ def test_owner_fast_click_only_in_test_chat(monkeypatch):
             assert said[-1] == texts.GIVEAWAY_EARLY and await bal(other) == 0
             if gid in handlers._refresh:
                 handlers._refresh.pop(gid).cancel()
+    run(t())
+
+
+class Members(FakeBot):
+    """Hamma guruh a'zosi."""
+    async def get_chat_member(self, chat_id, uid):
+        return SimpleNamespace(status="member")
+
+
+async def press(gid: int, uid: int, chat: int) -> list:
+    """Haqiqiy guruhda «Olish» bosildi: [(oyna matni, show_alert)]. Ogohlantirish oyna emas, guruhga (ephemeral)
+    ketgan bo'lsa - matn bu yerda bo'lmaydi."""
+    said, bot = [], Members()
+
+    async def answer(text=None, show_alert=False):
+        said.append((text, show_alert))
+    await handlers.cb_giveaway(SimpleNamespace(
+        id="1", data=f"g:{gid}", from_user=SimpleNamespace(id=uid, full_name=f"u{uid}", username=None), answer=answer, bot=bot,
+        message=SimpleNamespace(chat=SimpleNamespace(id=chat, type="supergroup"), message_id=1)), bot)
+    if task := handlers._refresh.pop(gid, None):  # 3 s keyingi tahrir test uchun kerak emas
+        task.cancel()
+    return said
+
+
+async def check_claim(uid: int, chat: int, have: int) -> None:
+    """have < 5: aynan shu matnli popup, ulush ham, pul/olmos ham berilmaydi; aks holda bitta ulush oladi."""
+    sender = uid + 500_000
+    await mkuser(sender, 30)
+    await db.add_balance(sender, 0, 30)
+    for cur in ("dollars", "diamonds"):
+        before = getattr(await db.get_user(uid), cur)
+        gid = await db.create_giveaway(chat, sender, 10, 3, cur)
+        said = await press(gid, uid, chat)
+        got = getattr(await db.get_user(uid), cur) - before
+        left, takers = (await db.get_giveaway(gid)).left, [u for u, _ in await db.giveaway_takers(gid)]
+        if have < 5:
+            assert (got, left, takers) == (0, 3, []), cur
+            assert said == [("❌ 1 hafta davomida guruhda o'ynagan o'yinlaringiz 5 ta bo'lishi kerak\n"
+                             f"Sizda: {have} ta", True)]
+        else:
+            assert (got, left, takers) == (10, 2, [uid]), cur
+
+
+CLAIM_CASES = {  # nomi: (o'yinlar, nechtasi sanaladi)
+    "o'ynamagan": ([], 0),
+    "4 ta o'yin": ([{"n": 4}], 4),
+    "5 ta o'yin": ([{"n": 5}], 5),
+    "beshinchisi 8 kun oldin": ([{"n": 4}, {"days_ago": 8}], 4),
+    "beshinchisi 7 kun to'lmasdan": ([{"n": 4}, {"days_ago": 6.99}], 5),
+    "beshinchisi 7 kundan sal oldin": ([{"n": 4}, {"days_ago": 7.01}], 4),
+    "boshqa guruhda 5 ta": ([{"n": 4}, {"n": 5, "chat": -4_000}], 4),
+    "beshinchisi bekor bo'lgan": ([{"n": 4}, {"status": "aborted"}], 4),
+}
+
+
+@pytest.mark.parametrize("case", CLAIM_CASES)
+def test_giveaway_needs_five_games_in_this_group_this_week(case):
+    async def t():
+        games, have = CLAIM_CASES[case]
+        u = BASE + 1300 + list(CLAIM_CASES).index(case)
+        await mkuser(u, 0)
+        for g in games:
+            await played(u, **{"chat": -u, **g})
+        await check_claim(u, -u, have)
+    run(t())
+
+
+def test_rejected_player_claims_after_the_fifth_game():
+    """Rad etilgani tarqatmani yopib qo'ymaydi: beshinchi o'yin tugagach shu tarqatmaning o'zidan oladi."""
+    async def t():
+        s, u = BASE + 1320, BASE + 1321
+        await mkuser(s, 30)
+        await mkuser(u, 0)
+        gid = await db.create_giveaway(-u, s, 10, 3)
+        await played(u, 4, -u)
+        await press(gid, u, -u)
+        assert await bal(u) == 0
+        await played(u, 1, -u)
+        await press(gid, u, -u)
+        assert await bal(u) == 10 and (await db.get_giveaway(gid)).left == 2
+    run(t())
+
+
+def test_afk_kicked_game_does_not_count_for_giveaway():
+    """Haqiqiy o'yin (Runner): hech kim harakat qilmaydi - Don va Doktor 3-tunda AFK uchun chiqariladi, tinchlar yutadi.
+    O'yin tugagan, lekin faqat chiqarilmaganlarga sanaladi."""
+    from mafia_zone.engine.game import Game, Player
+    from tests.test_bot import FakeBot as GameBot
+
+    async def t():
+        don, doc, *town = range(BASE + 1330, BASE + 1335)
+        chat = -don
+        for u in (don, doc, town[0]):
+            await mkuser(u, 0)
+            await played(u, 4, chat)
+        r = runner.Runner(GameBot(), chat, {"lobby": 0, "night": 0, "day": 0, "vote": 0, "items": False, "disabled": []})
+        r.game = Game(chat, 1, [Player(don, "d", "don"), Player(doc, "x", "doktor")] + [Player(u, "t", "tinch") for u in town])
+        r.game_id = await db.create_game(chat, r.state())
+        await r._loop()
+        assert r.game.winner == "town" and [p.uid for p in r.game.players if not p.alive] == [don, doc]
+        await check_claim(don, chat, 4)
+        await check_claim(doc, chat, 4)
+        await check_claim(town[0], chat, 5)
+    run(t())
+
+
+def test_only_a_real_afk_kick_is_dropped():
+    """3-marta harakat qilmagan tunida o'ldirilgan odam AFK uchun chiqarilmagan - o'yini sanaladi.
+    Belgi qo'shilishidan oldin tugagan o'yinda (holatda "afk" yo'q) chiqarilgani o'tkazib yuborgan tunlaridan bilinadi."""
+    from mafia_zone.engine.game import Game, Player
+
+    def game(last_target: int) -> dict:
+        """1 - Don, 2 - Doktor (3 tun jim), 3..9 - tinch; Don 3-tunda last_target ni o'ldiradi."""
+        g = Game(1, 7, [Player(1, "d", "don"), Player(2, "x", "doktor")] + [Player(i, "t", "tinch") for i in range(3, 10)])
+        for t in (9, 8, last_target):
+            g.submit(1, "mafia_kill", t)
+            g.resolve_night()
+            g.start_voting()
+            g.resolve_vote()
+        assert not g.get(2).alive and g.get(2).idle == 3
+        return g.to_dict()
+
+    async def t():
+        for i, (last, old, have) in enumerate(((2, False, 5), (7, False, 4), (7, True, 4))):
+            u = BASE + 1340 + i
+            st = game(last)
+            st["players"][1]["uid"] = u
+            if old:
+                for p in st["players"]:
+                    p.pop("afk", None)
+            await mkuser(u, 0)
+            await played(u, 4, -u)
+            await played(u, 1, -u, state={"game": st, "meta": {}})
+            await check_claim(u, -u, have)
     run(t())
 
 
