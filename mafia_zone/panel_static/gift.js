@@ -1,11 +1,12 @@
 // 🎁 Yangi yil qutisi - mini ilova (CSP script-src 'self': hamma fayl o'zimizdan). Telegram bilan postEvent orqali gaplashadi.
-// Kutubxonalar: three.js (MIT), canvas-confetti (ISC), fireworks-js (MIT). Fayllar manbasi har bo'lim boshida.
+// Kutubxonalar: three.js (MIT), canvas-confetti (ISC). Fayllar manbasi har bo'lim boshida.
 "use strict";
 (() => {
   const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const REDUCE = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const INIT = new URLSearchParams(location.hash.slice(1)).get("tgWebAppData") || "";
-  const DEMO = new URLSearchParams(location.search).get("demo") || ""; // "1" (egasi) yoki paneldan yuborilgan imzoli token
+  const DEMO = new URLSearchParams(location.search).get("demo") || ""; // sinov qutisi: /giftdemo yoki paneldan yuborilgan imzoli token
   let USER = {};
   try { USER = JSON.parse(new URLSearchParams(INIT).get("user") || "{}"); } catch (e) { /* bo'sh */ }
   const SRC = document.currentScript && document.currentScript.src;
@@ -24,12 +25,8 @@
   }
   const impact = (s) => tg("web_app_trigger_haptic_feedback", { type: "impact", impact_style: s });
   const notify = (t) => tg("web_app_trigger_haptic_feedback", { type: "notification", notification_type: t });
-  const INK = "#070A18";
   tg("web_app_ready");
   tg("web_app_expand");
-  tg("web_app_set_header_color", { color: INK });
-  tg("web_app_set_background_color", { color: INK });
-  tg("web_app_set_bottom_bar_color", { color: INK });
   tg("web_app_setup_swipe_behavior", { allow_vertical_swipe: false });
 
   async function api(open) {
@@ -41,7 +38,9 @@
     if (!r.ok) throw Object.assign(new Error(j.error || "xato"), { status: r.status });
     return j;
   }
-  const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  const wait = (ms) => new Promise((ok) => setTimeout(ok, ms)), sleep = (ms) => wait(REDUCE ? Math.min(ms, 60) : ms);
+  let heavy; // og'ir fayllar (3D, musiqa) birinchi plakat chiqqandan keyin yuklanadi: sekin internetda ham sahifa tez ochilsin
+  const light = new Promise((ok) => { heavy = ok; });
   const pick = (a) => a[Math.floor(Math.random() * a.length)];
   const rnd = (a, b) => a + Math.random() * (b - a);
 
@@ -49,29 +48,55 @@
   // Musiqa: "Jingle Bells (Calm)" - Kevin MacLeod (incompetech.com), CC BY 3.0 (Wikimedia Commons).
   // Qo'ng'iroqchalar: Wikimedia Commons "Sleigh bells.wav" (The Midnite Wolf, CC0). Ochilish va karta: Kenney "Music Jingles", "Interface Sounds" (CC0).
   const FILES = { music: "gift/music.mp3", tap1: "gift/tap1.mp3", tap2: "gift/tap2.mp3", charge: "gift/charge.mp3", reveal: "gift/reveal.mp3", flip: "gift/flip.mp3" };
-  const raw = {};
-  for (const [k, f] of Object.entries(FILES)) {
-    raw[k] = fetch(asset(f)).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(k))));
-    raw[k].catch(() => {});
-  }
   const Sound = (() => {
-    let ac = null, master, music, lp, playing = false;
-    let muted = store.get("gift-mute") === "1";
-    const bufs = {};
-    function ctx() {
-      if (ac) return ac;
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return null;
-      ac = new AC();
-      master = ac.createGain(); master.gain.value = muted ? 0 : 1;
-      master.connect(ac.destination);
-      music = ac.createGain(); music.gain.value = 0;
-      lp = ac.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 16000;
-      music.connect(lp).connect(master);
-      for (const k of Object.keys(FILES)) { bufs[k] = raw[k].then((ab) => ac.decodeAudioData(ab)); bufs[k].catch(() => {}); }
-      document.addEventListener("visibilitychange", () => { if (document.hidden) ac.suspend(); else ac.resume(); });
-      return ac;
+    const AC = window.AudioContext || window.webkitAudioContext, btn = $("mute");
+    if (!AC) { btn.hidden = true; const no = () => {}; return { tap: no, charge: no, reveal: no, flip: no, shown: no }; }
+    const ac = new AC(), master = ac.createGain(), music = ac.createGain(), lp = ac.createBiquadFilter(), bufs = {};
+    let muted = false, away = false; // har kirishda musiqa yoqilgan (egasining talabi): o'chirilgani keyingi safarga eslab qolinmaydi
+    music.gain.value = 0; lp.type = "lowpass"; lp.frequency.value = 16000;
+    music.connect(lp).connect(master).connect(ac.destination);
+    const get = (k) => fetch(asset(FILES[k])).then((r) => (r.ok ? r : Promise.reject(new Error(k))));
+    for (const k of Object.keys(FILES)) if (k !== "music") { bufs[k] = light.then(() => get(k)).then((r) => r.arrayBuffer()).then((x) => ac.decodeAudioData(x)); bufs[k].catch(() => {}); }
+
+    // Musiqa butun fayl kelishini kutmaydi: birinchi ~10 soniyasi kelishi bilan chalinadi, uzunroq bo'lagi va to'lig'i o'sha joydan ulanadi
+    async function stream() {
+      const rd = (await get("music")).body.getReader(), got = [];
+      let n = 0, next = 160e3, src = null, t0 = 0;
+      const join = async (full) => {
+        const a = new Uint8Array(n); let o = 0;
+        for (const x of got) { a.set(x, o); o += x.length; }
+        const b = await ac.decodeAudioData(a.buffer), at = ac.currentTime + 0.08, s = ac.createBufferSource();
+        s.buffer = b; s.loop = full; s.connect(music);
+        if (src) { s.start(at, (at - t0) % b.duration); src.stop(at); } else { t0 = at; s.start(at); music.gain.setTargetAtTime(0.85, at, 0.5); }
+        src = s;
+      };
+      for (let r; !(r = await rd.read()).done;) {
+        got.push(r.value); n += r.value.length;
+        if (n >= next) { next *= 4; await join(false).catch(() => {}); await light; } // qolgani birinchi plakatga yo'l beradi
+      }
+      await join(true);
     }
+    stream().catch(() => { /* musiqasiz ham ishlaydi */ });
+
+    // Telefondagi Telegram ovozni kirishdayoq beradi. Telegram Desktop va web - faqat birinchi bosish yoki tugmadan keyin
+    const GESTURES = ["pointerdown", "pointerup", "touchend", "click", "keydown"];
+    const unlock = (e) => { if (!(e.target.closest && e.target.closest("#mute"))) ac.resume(); };
+    const awake = () => { if (document.hidden || away) ac.suspend(); else ac.resume(); };
+    const paint = () => {
+      btn.classList.toggle("on", ac.state === "running" && !muted);
+      btn.setAttribute("aria-label", muted ? "Musiqani yoqish" : "Musiqani o'chirish");
+    };
+    GESTURES.forEach((g) => window.addEventListener(g, unlock, true));
+    ac.onstatechange = () => { if (ac.state === "running") GESTURES.forEach((g) => window.removeEventListener(g, unlock, true)); paint(); };
+    document.addEventListener("visibilitychange", awake);
+    btn.onclick = (ev) => {
+      ev.stopPropagation();
+      if (ac.state === "running") muted = !muted; else { muted = false; ac.resume(); }
+      master.gain.setTargetAtTime(muted ? 0 : 1, ac.currentTime, 0.15);
+      paint();
+    };
+    awake(); paint();
+
     function play(k, vol = 1) {
       bufs[k].then((b) => {
         const s = ac.createBufferSource(), g = ac.createGain();
@@ -83,156 +108,192 @@
       const t = ac.currentTime;
       lp.frequency.cancelScheduledValues(t); lp.frequency.setValueAtTime(lp.frequency.value, t); lp.frequency.exponentialRampToValueAtTime(to, t + sec);
     }
-    function start() {
-      if (playing || !ctx()) return;
-      ac.resume();
-      playing = true;
-      bufs.music.then((buf) => {
-        const src = ac.createBufferSource();
-        src.buffer = buf; src.loop = true;
-        src.connect(music); src.start();
-        music.gain.setTargetAtTime(0.85, ac.currentTime, 0.8);
-      }).catch(() => { /* musiqasiz ham ishlaydi */ });
-      paint();
-    }
-    const btn = $("mute");
-    function paint() {
-      btn.classList.toggle("on", playing && !muted);
-      btn.setAttribute("aria-label", muted ? "Musiqani yoqish" : "Musiqani o'chirish");
-    }
-    btn.onclick = (ev) => {
-      ev.stopPropagation();
-      muted = playing ? !muted : false; store.set("gift-mute", muted ? "1" : "0");
-      if (!playing) start();
-      if (master) master.gain.setTargetAtTime(muted ? 0 : 1, ac.currentTime, 0.15);
-      paint();
-    };
-    paint();
-    const sfx = (fn) => { if (!muted && ctx()) { ac.resume(); fn(); } };
     return {
-      start,
-      tap: (n) => sfx(() => play(n === 1 ? "tap1" : "tap2", 0.9)),
-      charge: () => sfx(() => { duck(420, 0.9); play("charge", 0.9); }),
-      reveal: () => sfx(() => { duck(16000, 1.8); play("reveal", 0.8); }),
-      flip: () => sfx(() => play("flip", 0.6)),
+      tap: (n) => play(n === 1 ? "tap1" : "tap2", 0.9),
+      charge() { duck(420, 0.9); play("charge", 0.9); },
+      reveal() { duck(16000, 1.8); play("reveal", 0.8); },
+      flip: () => play("flip", 0.6),
+      shown(v) { away = !v; awake(); },
     };
   })();
-  // fon musiqasi birinchi teginishda boshlanadi (brauzerlar ovozni faqat shundan keyin beradi)
-  const kick = (e) => { if (e.target.closest("#mute")) return; Sound.start(); window.removeEventListener("pointerdown", kick, true); };
-  window.addEventListener("pointerdown", kick, true);
+  // Telegram oynani yig'ib qo'ysa musiqa to'xtaydi, qaytganda davom etadi (telegram-web-app.js yuklanmaydi, faqat shu voqea kerak)
+  const receiveEvent = (type, d) => { if (type === "visibility_changed") Sound.shown(!!(d && d.is_visible)); };
+  window.Telegram = { WebView: { receiveEvent } };
+  window.TelegramGameProxy = { receiveEvent };
 
-  // ---------- qor va konfetti: canvas-confetti, mushaklar: fireworks-js ----------
-  let fire = null, FW = null;
+  // ---------- maydon: barmoq tekkan joydan keyingi rang yoyiladi; Telegram sarlavhasi ham shu rangga o'tadi ----------
+  const field = $("field"), fl = $("flood"), app = $("app"), mode = document.body.classList; // sahna holati: boot, story-on, ready, charge, burst, done, gl3d
+  let ending = null;
+  function flood(to, x = innerWidth / 2, y = innerHeight / 2, over = false, ms = 560) {
+    if (ending) ending(); // oldingisi tugamagan bo'lsa darrov yakunlanadi
+    fl.dataset.f = document.body.dataset.f = to;
+    fl.classList.toggle("over", over);
+    const color = "#" + getComputedStyle(fl).backgroundColor.match(/\d+/g).slice(0, 3).map((n) => (+n).toString(16).padStart(2, "0")).join("");
+    for (const k of ["header", "background", "bottom_bar"]) tg(`web_app_set_${k}_color`, { color });
+    return new Promise((done) => {
+      let an = null;
+      const end = () => { if (ending !== end) return; ending = null; field.dataset.f = to; fl.style.visibility = ""; if (an) an.cancel(); done(); };
+      ending = end;
+      if (REDUCE || !fl.animate) { end(); return; }
+      const r = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y)), c = (n) => ({ clipPath: `circle(${n}px at ${x}px ${y}px)` });
+      fl.style.visibility = "visible";
+      an = fl.animate([c(0), c(r)], { duration: ms, easing: "cubic-bezier(.55, 0, .2, 1)" });
+      an.onfinish = end;
+      setTimeout(end, ms + 250); // yashirin oynada animatsiya hodisasi kelmaydi
+    });
+  }
+
+  // ---------- qor: bosilgan joydan shamol uchirib yuboradi ----------
+  const Snow = (() => {
+    const c = $("snow"), g = c.getContext("2d"), P = [];
+    let W = 0, H = 0, last = 0;
+    const size = () => { W = c.width = innerWidth; H = c.height = innerHeight; };
+    size(); addEventListener("resize", size);
+    for (let i = 0; i < 44; i++) { const z = Math.pow(Math.random(), 2.4); P.push({ x: Math.random() * W, y: Math.random() * H, r: 1.2 + z * 4.6, v: 26 + z * 74, p: Math.random() * 6.3, vx: 0, vy: 0 }); }
+    function draw(t) {
+      requestAnimationFrame(draw);
+      if (document.hidden) return;
+      const dt = Math.min(0.05, (t - last) / 1000); last = t;
+      g.clearRect(0, 0, W, H);
+      g.fillStyle = document.body.dataset.f === "snow" ? "#BCC9D4" : "#FFFFFF"; // oq maydonda ko'rinsin
+      const k = Math.pow(0.12, dt);
+      g.beginPath();
+      for (const f of P) {
+        f.vx *= k; f.vy *= k; f.p += dt;
+        f.x += (Math.sin(f.p) * 14 + f.vx) * dt; f.y += (f.v + f.vy) * dt;
+        if (f.y > H + 8) { f.y = -8; f.x = Math.random() * W; } else if (f.y < -60) f.y = -8;
+        if (f.x < -8) f.x = W + 8; else if (f.x > W + 8) f.x = -8;
+        g.moveTo(f.x + f.r, f.y); g.arc(f.x, f.y, f.r, 0, 6.3);
+      }
+      g.fill();
+    }
+    if (!REDUCE) requestAnimationFrame(draw);
+    return { gust(x, y, s = 1) { for (const f of P) { const dx = f.x - x, dy = f.y - y, d = Math.hypot(dx, dy) + 40, q = s * 52000 / (d + 60); f.vx += dx / d * q; f.vy += dy / d * q; } } };
+  })();
+
+  // ---------- konfetti: canvas-confetti; "fx" hamma narsa ustida, "fw" karta ortida ----------
+  let fire = null, sky = null;
   const at = (x, y) => ({ x: x / innerWidth, y: y / innerHeight });
   const burst = (x, y, o) => fire && fire(Object.assign({ origin: at(x, y), disableForReducedMotion: true }, o));
   import(asset("vendor/confetti.js")).then((m) => {
     fire = m.default.create($("fx"), { resize: true, useWorker: false });
-    if (REDUCE) return;
-    const snow = m.default.create($("snow"), { resize: true, useWorker: false });
-    let n = 0;
-    const tick = () => { // kutubxona hujjatidagi "snow" usuli: har kadrda bitta parcha
-      if (!document.hidden && n++ % 3 === 0) {
-        snow({ particleCount: 1, startVelocity: 0, ticks: 650, origin: { x: Math.random(), y: Math.random() * 0.2 - 0.15 },
-          colors: ["#ffffff"], shapes: ["circle"], gravity: rnd(0.25, 0.45), scalar: rnd(0.35, 0.9), drift: rnd(-0.4, 0.4) });
-      }
-      requestAnimationFrame(tick);
-    };
-    tick();
+    sky = m.default.create($("fw"), { resize: true, useWorker: false });
   }).catch(() => { /* effektsiz ham ishlaydi */ });
-  import(asset("vendor/fireworks.js")).then((m) => {
-    FW = new m.Fireworks($("fw"), {
-      autoresize: true, opacity: 0.4, acceleration: 1.03, friction: 0.97, gravity: 1.4, particles: 80, traceLength: 3, traceSpeed: 9,
-      explosion: 6, flickering: 50, lineStyle: "round", rocketsPoint: { min: 15, max: 85 }, brightness: { min: 55, max: 85 },
-      decay: { min: 0.015, max: 0.028 }, lineWidth: { explosion: { min: 1, max: 3 }, trace: { min: 1, max: 2 } },
-      mouse: { click: false, move: false, max: 1 }, sound: { enabled: false },
-    });
-  }).catch(() => {});
-  function rocket(legend) { // portlash ekranning yuqori choragida, karta ustida emas
-    if (!FW || REDUCE) return;
-    FW.updateOptions({ hue: legend ? { min: 36, max: 52 } : { min: 0, max: 360 }, boundaries: { x: 40, y: 30, width: innerWidth, height: innerHeight * 0.5 } });
-    FW.launch(1);
-    setTimeout(() => impact("soft"), 900);
-  }
-
-  // ---------- archa o'yinchoqlari ----------
-  function baubles() {
-    const g = $("baubles");
-    g.textContent = "";
-    const SET = [ // x %, ip uzunligi, o'lcham, rasm (mint.gg modellarining renderlari, CC0)
-      [5, 40, 58, "gold"],
-      [14, 10, 44, "red"],
-      [23, 0, 50, "star"],
-      [78, 4, 44, "heart"],
-      [87, 42, 58, "teardrop"],
-      [96, 12, 46, "silver"],
-    ];
-    for (const [x, len, r, name] of SET) {
-      const b = document.createElement("span");
-      b.className = "bb";
-      b.style.left = `${x}%`;
-      b.style.setProperty("--len", `${len}px`);
-      b.style.setProperty("--r", `${r}px`);
-      b.style.setProperty("--a", `${rnd(2.5, 5)}deg`);
-      b.style.setProperty("--t", `${rnd(2.6, 3.8)}s`);
-      b.style.setProperty("--d", `${rnd(-3, 0)}s`);
-      const img = document.createElement("img");
-      img.alt = ""; img.decoding = "async"; img.src = asset(`gift/orn-${name}.webp`);
-      b.append(img);
-      g.append(b);
+  function rocket() { // yassi mushak: ekranning yuqori yarmida, karta ortida
+    if (!sky || REDUCE) return;
+    const origin = at(rnd(0.08, 0.92) * innerWidth, rnd(0.06, 0.55) * innerHeight);
+    for (const [c, v, n] of [["#F3F6F8", 30, 34], ["#120608", 19, 22]]) {
+      sky({ origin, particleCount: n, spread: 360, startVelocity: v, gravity: 0.35, decay: 0.9, ticks: 75, scalar: 0.95, shapes: ["circle"], colors: [c] });
     }
   }
 
-  // ---------- 3D quti (gift3d.js); yuklanmasa shu modelning rasmi ----------
-  const box = $("box"), stage = $("stage");
-  let G = null, locked = false;
-  const canGL = (() => { try { const c = document.createElement("canvas"); return !!(c.getContext("webgl2") || c.getContext("webgl")); } catch (e) { return false; } })();
-  if (canGL) {
-    document.body.classList.add("gl3d");
-    const give = setTimeout(() => G || document.body.classList.remove("gl3d"), 12000);
-    import(asset("gift3d.js")).then((m) => m.mount($("gl"), { reduce: REDUCE, asset })).then((g) => {
-      if (box.classList.contains("gone")) { g.dispose(); return; }
-      G = g;
-      G.lock(locked);
-      clearTimeout(give);
-      document.body.classList.add("gl3d");
-    }).catch(() => { clearTimeout(give); document.body.classList.remove("gl3d"); });
+  // ---------- yozuvlar ----------
+  const fonts = Promise.all(['900 40px "Big Shoulders"', "700 20px Commissioner"].map((f) => (document.fonts ? document.fonts.load(f, "Az 27") : 0))).catch(() => {});
+  function words(n, text, each = false) { // so'z (each: harf) niqob ortidan ko'tariladi; so'z o'rtasida qator bo'linmaydi
+    n.textContent = "";
+    if (each) n.setAttribute("aria-label", text);
+    let i = 0;
+    text.split(" ").forEach((t, k) => {
+      if (k) n.append(" ");
+      const w = el("span", "w");
+      for (const c of each ? [...t] : [t]) {
+        const s = el("span", "", each ? null : c);
+        if (each) s.append(el("span", "hop", c));
+        s.style.setProperty("--i", i++);
+        w.append(s);
+      }
+      n.append(w);
+    });
+    return n;
   }
-  const lock = (on) => { locked = on; box.classList.toggle("locked", on); if (G) G.lock(on); };
-  function setGlow(v) { stage.style.setProperty("--glow", v); box.style.setProperty("--glow", v); }
+  function fit(n, max, box) { // bitta qator: eniga to'lguncha kattalashadi (max dan oshmaydi)
+    n.style.width = "max-content"; n.style.maxWidth = "none"; n.style.fontSize = "100px";
+    const px = Math.min(max, Math.floor(100 * box / n.offsetWidth));
+    n.style.width = n.style.maxWidth = ""; n.style.fontSize = `${px}px`;
+    return px;
+  }
+  function fitName(n, max, box) { // ism yoki guruh nomi: ikki qatorda yirikroq chiqsa - ikki qator (so'z o'rtasidan bo'linmaydi)
+    n.classList.add("one");
+    const one = fit(n, max, box);
+    if (one > max * 0.7) return;
+    n.classList.remove("one");
+    for (let px = Math.min(max * 0.8, one * 2); px > one * 1.2; px *= 0.95) {
+      n.style.fontSize = `${Math.floor(px)}px`;
+      if (n.scrollWidth <= box + 1 && n.offsetHeight <= px * 2.2) return;
+    }
+    n.classList.add("one"); n.style.fontSize = `${one}px`;
+  }
+  const fmt = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, "\u00A0");
+  function countUp(n, to, ms, f = String) {
+    if (REDUCE) { n.textContent = f(to); return; }
+    const t0 = performance.now();
+    const step = (t) => {
+      const k = Math.min(1, Math.max(0, (t - t0) / ms));
+      n.textContent = f(Math.round(to * (1 - Math.pow(1 - k, 3))));
+      if (k < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
 
-  // ---------- karta egilishi (barmoq, giroskop yoki o'zi sekin) ----------
-  const card = $("card");
+  // ---------- soat: har bosishda yarim tunga bir daqiqa yaqinlashadi ----------
+  const clock = $("clock"), TIMES = ["23:57", "23:58", "23:59", "00:00"], FIELDS = ["red", "sun", "snow", "ink"];
+  const roll = (n, a, b, i) => n.animate([{ transform: `translateY(${a}%)` }, { transform: `translateY(${b}%)` }], { duration: 520, delay: i * 45, easing: "cubic-bezier(.2, 1.25, .35, 1)", fill: "both" });
+  function setClock(t) {
+    clock.setAttribute("aria-label", t);
+    if (clock.children.length !== t.length) { clock.textContent = ""; for (let i = 0; i < t.length; i++) clock.append(el("span", "c")); }
+    [...t].forEach((ch, i) => {
+      const c = clock.children[i], old = c.lastChild;
+      if (old && old.textContent === ch) return;
+      const n = el("span", "", ch);
+      c.append(n);
+      if (REDUCE || !n.animate) { if (old) old.remove(); return; }
+      roll(n, 104, 0, i);
+      if (old) roll(old, 0, -104, i).onfinish = () => old.remove();
+    });
+  }
+
+  // ---------- 3D quti (gift3d.js) ----------
+  const box = $("box"), disc = $("disc");
+  let G = null, locked = false;
+  light.then(() => import(asset("gift3d.js"))).then((m) => m.mount($("gl"), { anchor: $("stage"), reduce: REDUCE, asset })).then((g) => {
+    if (state === "opening" || state === "done") { g.dispose(); return; }
+    G = g; G.lock(locked);
+    mode.add("gl3d"); // shu paytgacha (yoki WebGL bo'lmasa oxirigacha) qutining rasmi turadi
+  }).catch(() => { /* rasm bilan ham ishlaydi */ });
+  const lock = (on) => { locked = on; box.classList.toggle("locked", on); if (G) G.lock(on); };
+
+  // ---------- karta egilishi (barmoq, giroskop yoki o'zi sekin); orqadagi 2027 teskari siljiydi ----------
+  const card = $("card"), rows = $("rows");
   let tiltOn = false, tx = 0, ty = 0, aimX = 0, aimY = 0, lastInput = 0;
-  window.addEventListener("pointermove", (e) => {
+  const clamp = (v, m) => Math.max(-m, Math.min(m, v));
+  addEventListener("pointermove", (e) => {
     if (!tiltOn) return;
     const r = card.getBoundingClientRect();
-    aimY = Math.max(-1, Math.min(1, (e.clientX - (r.left + r.width / 2)) / r.width)) * 18;
-    aimX = Math.max(-1, Math.min(1, (e.clientY - (r.top + r.height / 2)) / r.height)) * -14;
+    aimY = clamp((e.clientX - (r.left + r.width / 2)) / r.width, 1) * 18;
+    aimX = clamp((e.clientY - (r.top + r.height / 2)) / r.height, 1) * -14;
     lastInput = performance.now();
   });
-  window.addEventListener("deviceorientation", (e) => {
+  addEventListener("deviceorientation", (e) => {
     if (!tiltOn || e.gamma == null) return;
-    aimY = Math.max(-18, Math.min(18, e.gamma * 0.6));
-    aimX = Math.max(-14, Math.min(14, (e.beta - 45) * -0.4));
+    aimY = clamp(e.gamma * 0.6, 18); aimX = clamp((e.beta - 45) * -0.4, 14);
     lastInput = performance.now();
   });
-  function drawCard(t) {
-    if (!tiltOn) return;
-    if (t - lastInput > 2500) { aimY = Math.sin(t * 0.0009) * 9; aimX = Math.cos(t * 0.0007) * 5; }
+  function tilt(t) {
+    requestAnimationFrame(tilt);
+    if (t - lastInput > 2500) { aimY = Math.sin(t * 0.0009) * 10; aimX = Math.cos(t * 0.0007) * 5; }
     tx += (aimX - tx) * 0.08; ty += (aimY - ty) * 0.08;
-    card.style.transform = `rotateX(${tx.toFixed(2)}deg) rotateY(${ty.toFixed(2)}deg)`;
-    card.style.setProperty("--mx", `${(50 + ty * 2.6).toFixed(1)}%`);
-    card.style.setProperty("--my", `${(30 - tx * 2.6).toFixed(1)}%`);
+    card.style.transform = `perspective(1100px) rotateX(${tx.toFixed(2)}deg) rotateY(${ty.toFixed(2)}deg)`;
+    card.style.setProperty("--mx", `${(50 + ty * 2.8).toFixed(1)}%`);
+    card.style.setProperty("--my", `${(50 - tx * 2.8).toFixed(1)}%`);
+    rows.style.transform = `translate(${(-ty * 0.9).toFixed(1)}px, ${(tx * 0.9).toFixed(1)}px) scale(1.06)`;
   }
 
-  function loop(t) { drawCard(t); requestAnimationFrame(loop); }
-
   // ---------- sovg'a ----------
-  const RARE = {
-    legend: { t: "Afsonaviy sovg'a", c: "#F6C85F", s: 4, codes: ["d2027", "pro3", "g5"] },
-    epic: { t: "Epik sovg'a", c: "#C79BFF", s: 3, codes: ["pro2", "pro1"] },
-    rare: { t: "Noyob sovg'a", c: "#6FD0FF", s: 2, codes: ["g3", "maskv", "prot", "d600"] },
-    common: { t: "Bayram sovg'asi", c: "#8FE3BE", s: 1, codes: [] },
+  const RARE = { // kalit - maydon rangi ham (gift.css [data-f])
+    legend: { t: "Afsonaviy sovg'a", s: 4, foil: 0.38, codes: ["d2027", "pro3", "g5"] },
+    epic: { t: "Epik sovg'a", s: 3, foil: 0.32, codes: ["pro2", "pro1"] },
+    rare: { t: "Noyob sovg'a", s: 2, foil: 0.24, codes: ["g3", "maskv", "prot", "d600"] },
+    common: { t: "Bayram sovg'asi", s: 1, foil: 0.16, codes: [] },
   };
   const PIC = { "💵": "money", "🎆": "money", "💎": "gem", "🛡": "shield", "🌿": "verbena", "📄": "doc", "⚖": "votesave", "👑": "crown", "🎭": "mask" };
   const rarityOf = (code) => code.startsWith("r_") ? "epic" : Object.keys(RARE).find((k) => RARE[k].codes.includes(code)) || "common";
@@ -244,7 +305,7 @@
     "Yangi yil xonadoningizga tinchlik, quvonch va baraka olib kelsin!",
     "Omad shu qutidan boshlansin va butun yil davom etsin!",
   ];
-  const hint = $("hint"), taps = $("taps"), actions = $("actions"), app = document.querySelector(".app");
+  const hint = $("hint"), actions = $("actions"), greet = $("greet"), stage = $("stage");
   let state = "load", tapped = 0, bot = "", got = null;
 
   function say(text) {
@@ -252,237 +313,240 @@
     hint.textContent = text;
     hint.classList.remove("pop"); void hint.offsetWidth; hint.classList.add("pop");
   }
-  // ---------- yozuvlar ----------
-  function letters(el, text) { // har harf alohida span: CSS harfma-harf chiqaradi va to'lqin qiladi
-    el.textContent = "";
-    el.setAttribute("aria-label", text);
-    const chars = window.Intl && Intl.Segmenter ? [...new Intl.Segmenter().segment(text)].map((g) => g.segment) : [...text];
-    let word = null; // so'z bitta bo'lak: qator so'z o'rtasida bo'linmasin
-    chars.forEach((c, i) => {
-      const s = document.createElement("span");
-      s.className = "ch"; s.textContent = c; s.setAttribute("aria-hidden", "true");
-      s.style.setProperty("--i", i);
-      if (c === " ") { word = null; el.append(s); return; }
-      if (!word) { word = document.createElement("span"); word.className = "w"; el.append(word); }
-      word.append(s);
-    });
-  }
+  const cheer = (text) => { words(greet, text, true); fit(greet, 96, app.clientWidth - 40); };
   const TEASE = ["Sizga sovg'a qutisi keldi!", "Ichida nima bor ekan?", "Balki 2027 dollar?", "Yoki Pro obuna?", "Omadingizni sinab ko'ring!"];
   const tease = $("tease");
-  let teaseN = 0;
+  let teaseN = 0, teaseId = 0;
   function nextTease() {
-    if (state === "done") return;
-    tease.classList.remove("in"); tease.classList.add("out");
-    setTimeout(() => {
-      tease.textContent = TEASE[teaseN++ % TEASE.length];
-      tease.classList.remove("out"); void tease.offsetWidth; tease.classList.add("in");
-    }, tease.textContent ? 400 : 0);
+    tease.className = "tease out";
+    setTimeout(() => { tease.textContent = TEASE[teaseN++ % TEASE.length]; tease.className = "tease in"; }, tease.textContent ? 350 : 0);
   }
-  letters($("greet"), "Yangi yil muborak!");
-  setTimeout(nextTease, REDUCE ? 0 : 1600);
-  const teaseId = setInterval(nextTease, 3400);
 
-  function countUp(el, to, ms, f = String) {
-    if (REDUCE) { el.textContent = f(to); return; }
-    const t0 = performance.now();
-    const step = (t) => {
-      const k = Math.min(1, (t - t0) / ms);
-      el.textContent = f(Math.round(to * (1 - Math.pow(1 - k, 3))));
-      if (k < 1) requestAnimationFrame(step);
-    };
-    requestAnimationFrame(step);
+  function enter(t) { // quti sahnasi: soat aylanib chiqadi, doira ochiladi, shlyapa osmondan tushib kiyiladi
+    mode.remove("boot", "story-on");
+    setClock(t);
+    cheer("Yangi yil muborak!");
+    disc.classList.remove("in"); void disc.offsetWidth; disc.classList.add("in");
+    if (G) G.enter();
+    if (state === "ready" && !teaseId) { setTimeout(nextTease, 900); teaseId = setInterval(nextTease, 3400); }
   }
+
   let countTo = null;
   function fillCard(j) {
-    const key = rarityOf(j.prize), r = RARE[key];
-    const root = document.documentElement.style;
-    root.setProperty("--rare", r.c);
-    root.setProperty("--tint", r.c + "40");
+    const r = RARE[rarityOf(j.prize)];
+    card.style.setProperty("--foil", r.foil);
     $("stars").textContent = "★".repeat(r.s);
     $("rarity").textContent = r.t;
-    const icons = $("icons");
+    const icons = $("icons"), n = j.parts.length;
     icons.textContent = "";
-    icons.classList.toggle("many", j.parts.length > 1);
+    icons.classList.toggle("many", n > 1);
     j.parts.forEach(([e], i) => {
       // ikonka - botning o'z emoji rasmlari (emojies/); Maska - mint.gg "Venetian Carnival Mask" (CC0)
       const pic = j.prize.startsWith("r_") ? j.prize : PIC[e.replace(/\uFE0F/g, "")];
-      const s = document.createElement(pic ? "img" : "span");
+      const s = el(pic ? "img" : "span");
       if (pic) { s.src = asset(`gift/p-${pic}.webp`); s.alt = ""; s.draggable = false; s.classList.toggle("role", pic.startsWith("r_")); }
       else s.textContent = e.includes("\uFE0F") ? e : e + "\uFE0F";
-      s.style.setProperty("--d", `${1.2 + i * 0.16}s`);
+      const x = n > 1 ? (i - (n - 1) / 2) * (n === 2 ? 2.1 : 1.1) : 0;
+      s.style.setProperty("--x", x); s.style.setProperty("--y", Math.abs(x) * 9); s.style.setProperty("--d", `${0.34 + i * 0.13}s`);
+      s.style.zIndex = 9 - Math.round(Math.abs(x) * 2);
       icons.append(s);
     });
-    const title = $("title");
+    const title = $("title"), label = j.parts.map((p) => p[1]).join(" + ").replace(" — ", "\n"), m = n === 1 && /^(\d+)\s*(.*)$/.exec(label);
     title.textContent = "";
-    const label = j.parts.map((p) => p[1]).join(" + ");
-    const m = j.parts.length === 1 && /^(\d+)\s*(.*)$/.exec(label);
     countTo = null;
     if (m) {
-      const n = document.createElement("span");
-      n.className = "num"; n.textContent = "0";
-      title.append(n, m[2]);
-      countTo = [n, +m[1]];
+      const num = el("span", "num", "0");
+      if (m[1].length > 3) num.style.fontSize = "114px";
+      title.append(num, m[2]);
+      countTo = [num, +m[1]];
     } else title.textContent = label;
     $("note").hidden = !j.note; $("note").textContent = j.note || "";
     $("wish").textContent = pick(WISHES);
   }
-  function fit() { // past ekranda karta sahnaga sig'masa kichrayadi (yozuvlar va tugmalar ustiga chiqmasin)
+  function fitTitle() { // nom ikki qatorgacha, imkon boricha yirik; keyin oyning yozuvga nisbatan o'rni
+    const t = $("title"), moon = card.querySelector(".moon"), r = moon.offsetWidth / 2;
+    if (!countTo) for (let px = 72; px > 28; px -= 2) { t.style.fontSize = `${px}px`; if (t.scrollWidth <= t.clientWidth && t.offsetHeight <= Math.min(px * 2.2, 112)) break; }
+    for (const [k, v] of [["--r", r], ["--cx", moon.offsetLeft + r - t.offsetLeft], ["--cy", moon.offsetTop + r - t.parentNode.offsetTop - t.offsetTop]]) t.style.setProperty(k, `${v}px`);
+  }
+  function fitCard() { // past ekranda karta sahnaga sig'masa kichrayadi (yozuvlar va tugmalar ustiga chiqmasin)
     if (card.hidden) return;
-    const k = Math.min(1, ($("stage").getBoundingClientRect().height - 8) / card.offsetHeight);
-    card.style.setProperty("--fit", k < 1 ? k.toFixed(3) : 1);
+    card.style.setProperty("--fit", Math.min(1.15, (stage.clientHeight - 8) / (card.offsetHeight + 34)).toFixed(3));
   }
-  window.addEventListener("resize", fit);
-  function showActions() {
-    actions.style.visibility = "";
-    actions.hidden = false; actions.classList.add("show");
-    $("again").hidden = !DEMO;
-  }
+  const refit = () => { fitCard(); if (greet.textContent) fit(greet, 96, app.clientWidth - 40); };
+  addEventListener("resize", refit);
+  fonts.then(refit); // shrift sekin internetda kechroq kelsa
 
   async function reveal(j) {
     state = "done"; got = j;
     clearInterval(teaseId);
-    taps.hidden = true;
-    fillCard(j);
-    const legend = rarityOf(j.prize) === "legend";
-    const rect = box.getBoundingClientRect(), cx = rect.left + rect.width / 2, cy = rect.top + rect.height * 0.45;
-    box.classList.remove("charge", "t1", "t2", "hit");
-    box.classList.add("open");
+    const key = rarityOf(j.prize), legend = key === "legend";
+    const r = box.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height * 0.34;
+    mode.remove("ready", "charge"); mode.add("burst");
     if (G) G.open();
-    setGlow(1);
-    $("flash").classList.remove("go"); void $("flash").offsetWidth; $("flash").classList.add("go");
-    $("beam").classList.add("on");
-    $("rays").classList.add("on");
     impact("heavy");
     Sound.reveal();
-    const colors = legend ? ["#F6C85F", "#FFF1BF", "#FFE08A", "#F4F7FF", "#D9A441"] : ["#E9C46A", "#FFF1BF", "#C21F45", "#F4F7FF", "#D9A441", "#7FD8C5"];
-    const count = legend ? 260 : 180; // canvas-confetti hujjatidagi "realistic" to'plami
-    [[0.25, { spread: 26, startVelocity: 55 }], [0.2, { spread: 60 }], [0.35, { spread: 100, decay: 0.91, scalar: 0.8 }],
-      [0.1, { spread: 120, startVelocity: 25, decay: 0.92, scalar: 1.2 }], [0.1, { spread: 120, startVelocity: 45 }]]
-      .forEach(([k, o]) => burst(cx, cy, Object.assign({ particleCount: Math.floor(count * k), colors }, o)));
-    say(DEMO ? "Sinov: sovg'a hisobga tushmaydi" : j.status === "taken" ? "Bu qutini avval ochgansiz" : "Sovg'a hisobingizga tushdi!");
-    await sleep(420);
-    app.classList.add("done");
-    $("greet").classList.add("won");
-    letters($("greet"), "Tabriklaymiz!");
+    fillCard(j);
+    const colors = ["#120608", "#F3F6F8", "#E3121F", "#FFB21A", "#0B3B2E"], count = legend ? 260 : 170;
+    setTimeout(() => [[0.25, { spread: 26, startVelocity: 58 }], [0.2, { spread: 60 }], [0.35, { spread: 100, decay: 0.91, scalar: 1.1 }],
+      [0.1, { spread: 120, startVelocity: 25, decay: 0.92, scalar: 1.6 }], [0.1, { spread: 120, startVelocity: 45 }]] // canvas-confetti: "realistic"
+      .forEach(([k, o]) => burst(cx, cy, Object.assign({ particleCount: Math.floor(count * k), colors, ticks: 240 }, o))), 160);
+    Snow.gust(cx, cy, 3);
+    await sleep(120);
+    await flood(key, cx, cy, true, 520);
+    mode.add("done");
+    cheer("Tabriklaymiz!");
+    say(j.status === "taken" ? "Bu qutini avval ochgansiz" : DEMO ? "Sinov: sovg'a hisobga tushmaydi" : "Sovg'a hisobingizga tushdi!");
     actions.hidden = false; actions.style.visibility = "hidden"; // tugmalar joyi oldindan: karta shunga qarab o'lchanadi
-    card.hidden = false; card.classList.add("show");
-    fit(); setTimeout(fit, 950); // sarlavha kichrayib bo'lgach yana
-    await sleep(REDUCE ? 50 : 1050);
-    box.classList.add("gone");
+    card.hidden = false; fitTitle(); fitCard(); card.classList.add("show");
+    await sleep(620);
+    impact("medium");
+    await sleep(480);
     card.classList.add("turn");
     Sound.flip();
     notify("success");
-    await sleep(REDUCE ? 20 : 420);
+    await sleep(430);
     const cr = card.getBoundingClientRect();
-    burst(cr.left + cr.width / 2, cr.top + cr.height * 0.35, { particleCount: legend ? 60 : 36, spread: 360, startVelocity: 22, ticks: 80,
-      gravity: 0.35, scalar: 0.9, shapes: ["star"], colors: [RARE[rarityOf(j.prize)].c, "#FFFFFF"] });
-    if (countTo) countUp(countTo[0], countTo[1], countTo[1] > 100 ? 1700 : 900);
-    await sleep(REDUCE ? 20 : 650);
-    tiltOn = true; lastInput = 0;
-    const shots = REDUCE ? 0 : legend ? 9 : 5;
-    for (let i = 0; i < shots; i++) setTimeout(() => rocket(legend), i * (legend ? 380 : 600));
-    setTimeout(showActions, 500);
-    if (!REDUCE) setTimeout(() => { // keyin ham vaqti-vaqti bilan bitta mushak
-      const id = setInterval(() => document.hidden || rocket(legend), legend ? 2200 : 3400);
-      window.addEventListener("pagehide", () => clearInterval(id));
-    }, 6000);
+    burst(cr.left + cr.width / 2, cr.top + cr.height * 0.35, { particleCount: legend ? 70 : 40, spread: 360, startVelocity: 24, ticks: 80, gravity: 0.35, shapes: ["star"], colors: ["#F3F6F8", "#120608"] });
+    if (countTo) countUp(countTo[0], countTo[1], countTo[1] > 100 ? 1500 : 700);
+    await sleep(620);
+    mode.remove("burst");
+    if (!REDUCE) { tiltOn = true; requestAnimationFrame(tilt); }
+    actions.style.visibility = ""; actions.classList.add("show");
+    for (let i = 0; i < (legend ? 9 : 5); i++) setTimeout(() => { rocket(); impact("soft"); }, i * (legend ? 340 : 560));
+    setInterval(() => document.hidden || rocket(), legend ? 2200 : 3400); // keyin ham vaqti-vaqti bilan
   }
 
   // ---------- "2026-yil siz bilan": quti oldidan shaxsiy hikoya (raqamlar: /api/gift -> year) ----------
-  const fmt = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, "\u00A0");
+  // k - plakat tuzilishi (gift.css .k-*), f - maydon rangi: tun (red, fir) va kun (sun, snow) almashadi
   function slides(y) {
-    const S = [];
-    S.push({ pic: "gift/orn-star.webp", lead: `${(USER.first_name || "Do'stim").slice(0, 24)},`, text: "2026-yil siz uchun qanday o'tdi?", sub: "Keling, eslaymiz…" });
+    const S = [{ k: "city", f: "red", art: "tun", name: `${(USER.first_name || "Do'stim").slice(0, 24)},`, text: "2026-yil siz uchun qanday o'tdi?", sub: "Keling, eslaymiz…" }];
     if (!y.games) {
-      S.push({ lead: "Siz hali birorta o'yin o'ynamadingiz.", text: "2027-yilda shaharda kutamiz!" });
+      S.push({ k: "cast", f: "fir", art: "cast", lead: "Siz hali birorta o'yin o'ynamadingiz.", text: "2027-yilda shaharda kutamiz!" });
     } else {
-      if (y.joined) S.push({ pic: "gift/p-kun.webp", lead: "Siz Admiral Mafia'ga", text: y.joined, sub: "kuni qo'shildingiz" });
+      if (y.joined) S.push({ k: "tower", f: "sun", art: "kun", lead: "Siz Admiral Mafia'ga", name: y.joined, sub: "kuni qo'shildingiz" });
       const time = y.minutes >= 60 ? `${fmt(Math.round(y.minutes / 60))} soat` : y.minutes ? `${y.minutes} daqiqa` : "";
-      S.push({ pic: "gift/p-tun.webp", lead: "2026-yilda siz", num: y.games, unit: "ta o'yin", sub: "o'ynadingiz", dim: time && `Shaharda jami ${time} o'tkazdingiz` });
-      if (y.wins) S.push({ pic: "gift/p-win.webp", lead: "Shundan", num: y.wins, unit: "tasida", sub: `g'alaba qozondingiz — ${y.pct}%`,
+      S.push({ k: "cast", f: "fir", art: "cast", lead: "2026-yilda siz", num: y.games, unit: "ta o'yin", sub: "o'ynadingiz", dim: time && `Shaharda jami ${time} o'tkazdingiz` });
+      if (y.wins) S.push({ k: "sun", f: "snow", art: "win", p: y.pct / 100, lead: "Shundan", num: y.wins, unit: "tasida", sub: `g'alaba qozondingiz — ${y.pct}%`,
         dim: y.better >= 10 ? `Bu o'yinchilarning ${y.better}% idan yaxshi natija!` : "" });
-      S.push({ pic: `gift/p-r_${y.role}.webp`, round: true, lead: "Sizning rolingiz", text: y.role_name, sub: `${y.role_n} marta`,
+      S.push({ k: "role", f: "red", art: `r_${y.role}`, lead: "Sizning rolingiz", name: y.role_name, sub: `${y.role_n} marta`,
         dim: y.roles > 1 ? `Jami ${y.roles} xil rolda o'ynadingiz` : "" });
-      S.push({ lead: "Siz qaysi tarafdasiz?", teams: y.teams });
-      if (y.alive) S.push({ pic: "gift/p-shield.webp", num: y.alive, unit: "marta", sub: "o'yin oxirigacha tirik qoldingiz", dim: y.days ? `O'yinlarda jami ${fmt(y.days)} kun omon qoldingiz` : "" });
-      if (y.group) S.push({ pic: "gift/p-t_town.webp", lead: "Sevimli guruhingiz", name: y.group, sub: `${y.group_n} o'yin` });
-      if (y.mate) S.push({ pic: "gift/orn-red.webp", lead: "Eng ko'p birga o'ynagan sherigingiz", name: y.mate, sub: `${y.mate_n} o'yin` });
-      if (y.partner) S.push({ pic: "gift/orn-heart.webp", lead: "Parangiz", name: y.partner });
-      if (y.place) S.push({ pic: "gift/p-crown.webp", lead: "Umumiy reytingda", num: y.place, unit: "-o'rin", sub: y.rank ? `Unvoningiz: ${y.rank}` : "" });
-      if (y.sent_d || y.sent_g) S.push({ pic: `gift/p-${y.sent_d ? "money" : "gem"}.webp`, lead: "Do'stlaringizga", num: y.sent_d || y.sent_g,
-        unit: y.sent_d ? "dollar" : "olmos", sub: "sovg'a qildingiz", dim: y.sent_d && y.sent_g ? `va ${fmt(y.sent_g)}` : "", dimPic: "gift/p-gem.webp" });
+      S.push({ k: "teams", f: "snow", text: "Siz qaysi tarafdasiz?", teams: y.teams });
+      if (y.alive) S.push({ k: "shield", f: "fir", art: "shield", num: y.alive, unit: "marta", sub: "o'yin oxirigacha tirik qoldingiz", dim: y.days ? `O'yinlarda jami ${fmt(y.days)} kun omon qoldingiz` : "" });
+      if (y.group) S.push({ k: "town", f: "sun", art: "t_town", lead: "Sevimli guruhingiz", name: y.group, sub: `${y.group_n} o'yin` });
+      if (y.mate) S.push({ k: "duo", f: "red", art: "duo", lead: "Eng ko'p birga o'ynagan sherigingiz", name: y.mate, sub: `${y.mate_n} o'yin` });
+      if (y.partner) S.push({ k: "heart", f: "snow", art: "heart", lead: "Parangiz", name: y.partner });
+      if (y.place) S.push({ k: "role", f: "fir", art: "r_podshoh", lead: "Umumiy reytingda", num: y.place, unit: "-o'rin", sub: y.rank ? `Unvoningiz: ${y.rank}` : "" });
+      if (y.sent_d || y.sent_g) S.push({ k: "money", f: "sun", art: y.sent_d ? "money" : "gem", lead: "Do'stlaringizga", num: y.sent_d || y.sent_g,
+        unit: y.sent_d ? "dollar" : "olmos", sub: "sovg'a qildingiz", dim: y.sent_d && y.sent_g ? `va ${fmt(y.sent_g)}` : "", dimPic: "gem" });
     }
-    S.push({ last: true, pic: "gift/box.webp", lead: "2026-yilda biz bilan bo'lganingiz uchun rahmat!", text: "Endi esa — sizning sovg'angiz…" });
+    S.push({ k: "box", f: "snow", last: true, lead: "2026-yilda biz bilan bo'lganingiz uchun rahmat!", text: "Endi esa — sizning sovg'angiz…" });
+    S.forEach((s, i) => { // slayd tushib qolsa ham qo'shni ikki maydon bir xil rangda bo'lmasin
+      const prev = i ? S[i - 1].f : "", next = i + 1 < S.length ? S[i + 1].f : "";
+      if (s.f === prev) s.f = ["red", "sun", "fir", "snow"].find((c) => c !== prev && c !== next);
+    });
     return S;
   }
-  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
-  function teamBars(t) { // ustunlar o'sib chiqadi: botning jamoa rasmlari (emojies/)
+  const src = (s) => (s.last ? "gift/box.webp" : `gift/p-${s.art || "r_tinch"}.webp`);
+  const load = (f) => { const im = new Image(); im.src = asset(f); return im.decode ? im.decode().catch(() => {}) : Promise.resolve(); };
+  const img = (f, cls) => { const im = el("img", cls); im.src = asset(f); im.alt = ""; im.draggable = false; return im; };
+  const TEAMS = [["mafia", "Mafiya", "r_mafiya", "#E3121F", "#F3F6F8"], ["town", "Tinch aholi", "r_tinch", "#0B3B2E", "#F3F6F8"], ["neutral", "Neytral", "r_tulki", "#FFB21A", "#120608"]];
+  function teamBars(t) { // ekran kengligidagi ustunlar: balandligi - o'yinlar soni, ustida o'sha tomon odami
     const max = Math.max(1, t.mafia, t.town, t.neutral), row = el("div", "teams");
-    [["mafia", "Mafiya", "#C21F45"], ["town", "Tinch aholi", "#3FB98F"], ["neutral", "Neytral", "#9B6BFF"]].forEach(([k, name, c], i) => {
-      const col = el("div", "team"), n = el("b", "", "0"), img = el("img");
-      col.style.setProperty("--c", c); col.style.setProperty("--h", (t[k] / max).toFixed(3)); col.style.setProperty("--d", `${0.5 + i * 0.25}s`);
-      img.src = asset(`gift/p-t_${k}.webp`); img.alt = "";
-      col.append(n, el("i"), img, el("span", "", name));
+    TEAMS.forEach(([k, name, pic, c, ink], i) => {
+      const col = el("div", "team"), n = el("b", "", "0");
+      for (const [p, v] of [["--c", c], ["--t", ink], ["--h", (t[k] / max).toFixed(3)], ["--d", `${0.25 + i * 0.14}s`]]) col.style.setProperty(p, v);
+      if (t[k] > 99) n.style.fontSize = `${t[k] > 999 ? 50 : 66}px`; // uch-to'rt xonali son ustunga sig'sin
+      col.append(img(`gift/p-${pic}.webp`), n, el("span", "", name));
       row.append(col);
-      setTimeout(() => countUp(n, t[k], 1100), 600 + i * 250);
+      setTimeout(() => countUp(n, t[k], 1000), 500 + i * 140);
     });
     return row;
   }
-  const icon = (src, cls) => { const im = el("img", cls); im.src = asset(src); im.alt = ""; return im; };
   function renderSlide(s) {
-    const box = $("slide");
-    box.textContent = "";
-    let d = 0;
-    const put = (n, gap = 0.22) => { n.style.setProperty("--d", `${d.toFixed(2)}s`); d += gap; box.append(n); return n; };
-    if (s.pic) { const im = put(el("img", "s-pic" + (s.round ? " round" : "")), 0.35); im.src = asset(s.pic); im.alt = ""; }
-    if (s.lead) put(el("p", "s-lead", s.lead));
+    const root = el("div", `slide k-${s.k}`), copy = el("div", "copy"), late = [];
+    root.dataset.f = s.f;
+    let d = 0.16;
+    const put = (n, gap) => { n.style.setProperty("--d", `${d.toFixed(2)}s`); d += gap; copy.append(n); return n; };
+    if (s.lead) words(put(el("p", "s-lead"), 0.12), s.lead);
     if (s.num != null) {
-      const h = put(el("p", "s-hero num"), 0.45), n = el("span", "", "0");
-      h.append(n);
-      if (s.unit) h.append(el("span", "unit" + (s.unit[0] === "-" ? " tight" : ""), s.unit));
-      setTimeout(() => countUp(n, s.num, s.num > 30 ? 1400 : 900, fmt), d * 1000);
+      const p = put(el("p", "s-num"), 0.2), w = el("span", "w"), n = el("span", "n", fmt(s.num));
+      n.style.setProperty("--i", 0);
+      w.append(n); p.append(w);
+      if (s.unit) p.append(el("span", "unit" + (s.unit[0] === "-" ? " tight" : ""), s.unit));
+      late.push((W, H) => { fit(p, H * 0.34, W); n.textContent = "0"; setTimeout(() => countUp(n, s.num, s.num > 30 ? 1300 : 800, fmt), 260); });
     }
-    if (s.text) letters(put(el("p", "s-hero"), 0.6), s.text); // o'zimizning matn: harfma-harf
-    if (s.name) put(el("p", "s-hero", s.name), 0.4); // ism/guruh nomi: butunligicha (emoji, o'ngdan-chapga yozuv buzilmasin)
-    if (s.sub) put(el("p", "s-sub", s.sub));
-    if (s.dim) { const p = put(el("p", "s-sub dim", s.dim)); if (s.dimPic) p.append(icon(s.dimPic, "s-ico")); }
-    if (s.teams) put(teamBars(s.teams));
-    if (s.last) { const b = put(el("button", "btn gold s-go")); b.append(icon("gift/box.webp"), "Sovg'ani ochish"); }
+    if (s.name) { // ism/guruh nomi: butunligicha (emoji, o'ngdan-chapga yozuv buzilmasin)
+      const p = put(el("p", "s-hero"), 0.16), w = el("span", "w"), n = el("span", "", s.name);
+      n.style.setProperty("--i", 0); n.style.whiteSpace = "inherit"; w.style.whiteSpace = "inherit";
+      w.append(n); p.append(w);
+      late.push((W, H) => fitName(p, H * (s.k === "role" ? 0.3 : s.k === "city" ? 0.15 : 0.22), W));
+    }
+    if (s.text) { const p = words(put(el("p", "s-hero"), 0.3), s.text); late.push((W, H) => { p.style.fontSize = `${Math.min(W / 5.9, H * 0.088)}px`; }); }
+    if (s.sub) words(put(el("p", "s-sub"), 0.12), s.sub);
+    if (s.dim) { const p = words(put(el("p", "s-dim"), 0.1), s.dim); if (s.dimPic) p.append(img(`gift/p-${s.dimPic}.webp`, "s-ico")); }
+    root.append(copy);
+    if (s.p != null) { root.style.setProperty("--p", s.p); root.append(el("div", "level")); }
+    if (s.art || s.last) { const a = img(src(s), "art"), on = () => a.classList.add("in"); root.append(a); if (a.decode) a.decode().then(on, on); else on(); }
+    if (s.teams) root.append(teamBars(s.teams));
+    if (s.last) root.append(el("button", "btn s-go", "Sovg'ani ochish"));
+    return { root, ready() { // yozuvlar o'lchangach rasmga qolgan joy: --free
+      const W = copy.clientWidth - 40, H = root.clientHeight;
+      late.forEach((f) => f(W, H));
+      const n = s.k === "role" ? copy.children[1] : copy.lastElementChild; // rol: pastdagi yozuvlar rasm ustida
+      root.style.setProperty("--free", `${H - n.offsetTop - n.offsetHeight + (s.k === "role" && s.name ? parseInt(n.style.fontSize, 10) * 0.3 : 0)}px`); // shlyapa ism ustiga chiqadi
+    } };
   }
-  function story(y) { // o'zi o'tmaydi (owner: to'liq o'qib chiqsin): o'ng tomon - keyingi, chap chetdan 30% - oldingi
+  async function story(y) { // o'zi o'tmaydi (egasi: to'liq o'qib chiqsin): o'ng tomon - keyingi, chap chetdan 30% - oldingi
+    const S = slides(y), root = $("story"), bars = $("bars"), host = $("slides"), next = $("next");
+    await Promise.race([Promise.all([fonts, load(src(S[0]))]), wait(1800)]); // birinchi plakat tayyor chiqsin
     return new Promise((done) => {
-      const S = slides(y), root = $("story"), bars = $("bars");
-      let i = 0, over = false, at = 0;
+      let i = -1, over = false, last = 0;
       bars.textContent = "";
-      S.forEach((s) => { bars.append(el("i")); if (s.pic) new Image().src = asset(s.pic); }); // rasmlar oldindan: slayd ochilganda tayyor
-      if (y.teams) ["mafia", "town", "neutral"].forEach((k) => { new Image().src = asset(`gift/p-t_${k}.webp`); });
-      $("greet").textContent = ""; // ko'rinmay turgan harflar animatsiyasi to'xtasin (oxirida qayta yoziladi)
-      function go(k) {
+      S.forEach(() => bars.append(el("i")));
+      async function go(k, x, yy) {
         if (over) return;
-        if (k >= S.length) { end(); return; }
-        i = Math.max(0, k);
-        [...bars.children].forEach((b, j) => { b.className = j < i ? "done" : ""; });
-        void bars.offsetWidth;
-        bars.children[i].className = "now";
-        renderSlide(S[i]);
+        if (k >= S.length) { end(x, yy); return; }
+        const first = i < 0, old = host.lastElementChild;
+        i = Math.max(0, k); last = performance.now();
+        [...bars.children].forEach((b, j) => { b.className = j < i ? "done" : j === i ? "now" : ""; });
+        next.hidden = !!S[i].last;
+        for (const s of S.slice(i + 1, i + 3)) load(src(s)); // keyingi rasmlar oldindan
         impact("light");
-        at = performance.now();
+        if (!first) { [...host.children].forEach((n) => n.classList.add("old")); Snow.gust(x, yy); }
+        const water = document.body.dataset.f === S[i].f ? null : flood(S[i].f, x, yy);
+        await sleep(water ? 240 : 0); // rang ekranning yarmini egallaganda yangi plakat kira boshlaydi
+        if (over || S[i] !== S[Math.max(0, k)]) return;
+        const v = renderSlide(S[i]);
+        host.append(v.root); v.ready();
+        if (water) await water;
+        if (first) heavy();
+        while (old && host.firstElementChild !== v.root && host.contains(v.root)) host.firstElementChild.remove();
       }
-      function end() {
+      async function end(x, yy) {
+        if (over) return;
         over = true;
         store.set("gift-story", "1");
-        root.classList.add("out");
-        document.body.classList.remove("story-on");
-        setTimeout(() => { root.hidden = true; root.classList.remove("out"); }, 700);
-        if (!app.classList.contains("done")) letters($("greet"), "Yangi yil muborak!");
+        removeEventListener("keydown", keys);
+        [...host.children].forEach((n) => n.classList.add("old"));
+        bars.hidden = $("skip").hidden = next.hidden = true;
+        await flood("red", x, yy);
+        root.hidden = true; host.textContent = "";
         done();
       }
       root.onclick = (e) => {
-        if (e.target.closest("#skip")) { end(); return; }
-        if (performance.now() - at < 350) return; // tez ikki bosish slaydni o'qimasdan o'tkazib yubormasin
-        go(e.clientX < innerWidth * 0.3 ? i - 1 : i + 1);
+        if (e.target.closest("#skip") || e.target.closest(".s-go")) { end(e.clientX, e.clientY); return; }
+        if (performance.now() - last < 350) return; // tez ikki bosish slaydni o'qimasdan o'tkazib yubormasin
+        const back = e.clientX < innerWidth * 0.3;
+        if (back && !i) return;
+        go(back ? i - 1 : i + 1, e.clientX, e.clientY);
       };
-      document.body.classList.add("story-on");
+      const keys = (e) => {
+        if (e.target.closest && e.target.closest("button")) return;
+        if (e.key === "ArrowLeft" ? i > 0 : e.key === "ArrowRight" || e.key === " ") go(i + (e.key === "ArrowLeft" ? -1 : 1), e.key === "ArrowLeft" ? 0 : innerWidth, innerHeight / 2);
+      };
+      addEventListener("keydown", keys);
+      mode.add("story-on");
+      mode.remove("boot");
       root.hidden = false;
       go(0);
     });
@@ -490,70 +554,76 @@
 
   async function apply(j) {
     bot = j.bot || bot;
-    if (j.year && (DEMO || j.status === "ready" || store.get("gift-story") !== "1")) await story(j.year);
+    if (j.year && (j.status === "ready" || store.get("gift-story") !== "1")) await story(j.year);
+    heavy();
+    await Promise.race([fonts, wait(1200)]);
     if (j.status === "ready") {
-      state = "ready"; box.disabled = false; taps.hidden = false;
+      state = "ready"; box.disabled = false; tapped = 0;
+      lock(false);
+      if (document.body.dataset.f !== "red") flood("red");
+      enter(TIMES[0]);
+      mode.add("ready");
       say("Qutini ochish uchun 3 marta bosing");
     } else if (j.status === "taken" || j.status === "ok") {
+      state = "closed"; enter("00:00");
+      await sleep(1100);
       reveal(j);
     } else {
       state = "closed"; box.disabled = j.status !== "wait"; lock(j.status !== "wait");
+      flood("fir"); enter("2027");
       say({ none: "Sizga sovg'a qutisi yo'q. Qutilar 1-yanvargacha botga kirganlarga berildi.",
         late: "Qutini ochish muddati 7-yanvarda tugadi.",
         wait: "Sovg'alar hammaga tarqatilmoqda. Bir daqiqadan keyin qutini bosing." }[j.status] || "Quti topilmadi.");
     }
   }
+  function broken(text) { heavy(); state = "closed"; lock(true); flood("fir"); enter("2027"); say(text); }
 
-  async function onTap() {
-    if (state === "closed") { // wait: qayta tekshirish
+  async function onTap(e) {
+    if (state === "closed") { // wait: qayta tekshirish (javob kelguncha tugma yopiq: hikoya ikki marta ochilmasin)
+      box.disabled = true;
       say("Tekshirilmoqda…");
-      try { apply(await api(false)); } catch (e) { say("Internet bilan muammo. Qutini yana bosing."); }
+      try { apply(await api(false)); } catch (err) { box.disabled = false; say("Internet bilan muammo. Qutini yana bosing."); }
       return;
     }
     if (state !== "ready") return;
     tapped++;
-    [...taps.children].forEach((d, i) => d.classList.toggle("on", i < tapped));
-    const rect = box.getBoundingClientRect(), cx = rect.left + rect.width / 2, cy = rect.top + rect.height * 0.4;
+    const r = box.getBoundingClientRect(), key = !e.clientX && !e.clientY; // klaviatura bosishida koordinata yo'q
+    const x = key ? r.left + r.width / 2 : e.clientX, y = key ? r.top + r.height / 2 : e.clientY;
+    flood(FIELDS[tapped], x, y);
+    setClock(TIMES[tapped]);
+    disc.style.setProperty("--n", tapped);
+    Snow.gust(x, y, 1.4);
     if (tapped < 3) {
-      box.classList.remove("hit"); void box.offsetWidth;
-      box.classList.add("hit", `t${tapped}`);
+      box.classList.remove("hit"); void box.offsetWidth; box.classList.add("hit");
       if (G) G.tap(tapped);
-      setGlow(tapped === 1 ? 0.35 : 0.7);
       impact(tapped === 1 ? "light" : "medium");
       Sound.tap(tapped);
-      burst(cx, cy, { particleCount: tapped * 18, spread: 360, startVelocity: 18, ticks: 60, gravity: 0.4, scalar: 0.7, shapes: ["star"], colors: ["#FFE08A", "#FFF1BF", "#F6C85F"] });
       say(tapped === 1 ? "Yana ikki marta…" : "Yana bir marta!");
       return;
     }
     state = "opening";
-    box.classList.remove("hit");
-    box.classList.add("charge");
+    mode.remove("ready"); mode.add("charge");
     if (G) G.charge();
-    setGlow(1);
     impact("rigid");
     Sound.charge();
     say("Ochilmoqda…");
-    const shake = setInterval(() => {
-      impact("light");
-      burst(cx, cy + 30, { particleCount: 4, angle: 90, spread: 70, startVelocity: 14, gravity: 0.5, scalar: 0.5, ticks: 50, shapes: ["circle"], colors: ["#FFE08A"] });
-    }, 140);
+    const shake = setInterval(() => impact("light"), 140);
+    const back = () => { mode.remove("charge"); if (G) G.cancel(); };
     try {
-      const [j] = await Promise.all([api(true), sleep(REDUCE ? 200 : 1250)]);
+      const [j] = await Promise.all([api(true), sleep(1250)]);
       clearInterval(shake);
       if (j.status === "ok" || j.status === "taken") reveal(j);
-      else { box.classList.remove("charge"); if (G) G.cancel(); setGlow(0); apply(j); }
-    } catch (e) {
+      else { back(); apply(j); }
+    } catch (err) {
       clearInterval(shake);
-      box.classList.remove("charge"); if (G) G.cancel();
-      state = "ready"; tapped = 2; setGlow(0.7);
+      back();
+      state = "ready"; tapped = 2; mode.add("ready");
+      flood(FIELDS[2], x, y); setClock(TIMES[2]); disc.style.setProperty("--n", 2);
       notify("error");
       say("Internet bilan muammo. Qutini yana bosing.");
     }
   }
 
-  function again() { // faqat sinov rejimida: sahifani qaytadan
-    location.reload();
-  }
   function share() {
     if (!got) return;
     const link = `https://t.me/${bot}` + (USER.id ? `?start=ref${USER.id}` : "");
@@ -567,12 +637,9 @@
   box.addEventListener("click", onTap);
   $("share").onclick = share;
   $("close").onclick = () => tg("web_app_close");
-  $("again").onclick = again;
+  for (const t of ["20", "27"]) rows.append(el("p", "", t));
 
-  baubles(); requestAnimationFrame(loop);
-  if (!INIT) { state = "closed"; lock(true); say("Bu sahifa Telegram'dagi sovg'a xabaridan ochiladi."); return; }
-  api(false).then(apply).catch((e) => {
-    state = "closed"; lock(true);
-    say(e.status === 403 ? "Sahifani sovg'a xabaridagi tugma orqali qayta oching." : "Internet bilan muammo. Sahifani qayta oching.");
-  });
+  flood("red"); // Telegram sarlavhasi ham qizil bo'lsin
+  if (!INIT) { fonts.then(() => broken("Bu sahifa Telegram'dagi sovg'a xabaridan ochiladi.")); return; }
+  api(false).then(apply).catch((e) => broken(e.status === 403 ? "Sahifani sovg'a xabaridagi tugma orqali qayta oching." : "Internet bilan muammo. Sahifani qayta oching."));
 })();

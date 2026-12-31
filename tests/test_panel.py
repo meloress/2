@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from aiohttp import FormData
 from aiohttp.test_utils import TestClient, TestServer
 
-from mafia_zone import config, db, panel, runner
+from mafia_zone import config, db, handlers, panel, runner
 
 runner.GLOBAL_INTERVAL = 0
 OWNER, MOD, VIEWER, USER, OTHER = 8_100_001, 8_100_002, 8_100_003, 8_100_004, 8_100_005
@@ -544,14 +544,19 @@ def test_gift_demo_to_a_chosen_user(monkeypatch):
         demo = parse_qs(urlparse(kb.inline_keyboard[0][0].web_app.url).query)["demo"][0]
         assert chat == USER
         before, inv = await db.get_user(USER), len(await db.inventory(USER))
+        told = []
+
+        async def opened(bot, uid, prize, **kw):
+            told.append((uid, prize, kw))
+        monkeypatch.setattr(handlers, "gift_opened", opened)
 
         async def gift(uid, **kw):
             return await c.post("/api/gift", json={"init": _init(uid), **kw})
         j = await (await gift(USER, demo=demo)).json()
         assert j["status"] == "ready" and "games" in j["year"]
-        for _ in range(5):
-            j = await (await gift(USER, demo=demo, open=True)).json()
-            assert j["status"] == "ok" and j["parts"]
+        js = [await (await gift(USER, demo=demo, open=True)).json() for _ in range(3)]
+        assert [j["status"] for j in js] == ["ok", "taken", "taken"] and js[2]["parts"]  # haqiqiydek bir marta
+        assert told == [(USER, js[0]["prize"], {"demo": True})]
         assert (await gift(OTHER, demo=demo, open=True)).status == 403  # birovning havolasi
         for bad in ("1", demo[:-2] + "00", panel.make_token("login", USER, 60), panel.make_token("giftdemo", USER, -1)):
             assert (await gift(USER, demo=bad, open=True)).status == 403, bad

@@ -4,82 +4,70 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="robots" content="noindex, nofollow">
-<meta name="theme-color" content="#070A18">
+<meta name="theme-color" content="#E3121F">
 <title>Yangi yil qutisi · Admiral Mafia</title>
 <link rel="icon" href="data:,">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@0,6..96,700;1,6..96,500;1,6..96,800&amp;family=Manrope:wght@500;700;800&amp;display=swap">
+<link rel="preload" href="/static/gift/display.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/static/gift/text.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/gift.css?v=__V__">
 <script src="/static/gift.js?v=__V__" defer></script>
 </head>
-<body>
-<div class="sky" aria-hidden="true"></div>
-<canvas id="snow" aria-hidden="true"></canvas>
-<div class="spot" aria-hidden="true"></div>
-<div class="baubles" id="baubles" aria-hidden="true"></div>
+<body class="boot" data-f="red">
+<div class="field" id="field" data-f="red" aria-hidden="true"></div>
+<div class="flood" id="flood" aria-hidden="true"></div>
+<canvas class="fx" id="snow" aria-hidden="true"></canvas>
 <button class="music" id="mute" type="button" aria-label="Musiqani o'chirish"><span class="eq"><i></i><i></i><i></i><i></i></span></button>
 
 <section class="story" id="story" hidden>
   <div class="bars" id="bars" aria-hidden="true"></div>
   <button class="skip" id="skip" type="button">O'tkazib yuborish</button>
-  <div class="slide" id="slide" aria-live="polite"></div>
-  <p class="next-hint" aria-hidden="true">Davom etish uchun bosing</p>
+  <div id="slides" aria-live="polite"></div>
+  <p class="next-hint" id="next" aria-hidden="true">Davom etish uchun bosing</p>
 </section>
 
-<main class="app">
+<main class="app" id="app">
+  <div class="rows" id="rows" aria-hidden="true"></div>
+  <canvas class="fx" id="fw" aria-hidden="true"></canvas>
   <header class="top">
-    <p class="brand"><span class="rule"></span>Admiral Mafia<span class="rule r"></span></p>
-    <h1 class="year"><span class="gold">2027</span><span class="shine" aria-hidden="true">2027</span></h1>
-    <p class="greet" id="greet">Yangi yil muborak!</p>
+    <p class="brand">Admiral Mafia</p>
+    <h1 class="clock" id="clock" aria-label="2027"></h1>
+    <p class="greet" id="greet"></p>
     <p class="tease" id="tease" aria-live="off"></p>
   </header>
 
   <section class="stage" id="stage">
-    <div class="halo" id="halo" aria-hidden="true"></div>
-    <div class="rays" id="rays" aria-hidden="true"></div>
-    <div class="beam" id="beam" aria-hidden="true"></div>
-    <div class="gl-host" id="gl" aria-hidden="true"></div>
+    <div class="disc" id="disc" aria-hidden="true"></div>
     <button class="box" id="box" type="button" aria-label="Qutini ochish" disabled>
-      <span class="scene"><img class="pic" src="/static/gift/box.webp?v=__V__" alt="" width="600" height="600" draggable="false"></span>
+      <img class="pic" src="/static/gift/box.webp?v=__V__" alt="" width="754" height="760" draggable="false">
     </button>
     <div class="card" id="card" hidden>
       <div class="flip" id="flip">
-        <div class="face back" aria-hidden="true">
-          <span class="frame"></span>
-          <span class="crest"></span>
-          <span class="crest-sub">2027</span>
-        </div>
+        <div class="face back" aria-hidden="true"><span class="seal">2027</span></div>
         <div class="face front">
-          <span class="frame"></span>
-          <span class="foil" id="foil"></span>
-          <p class="stars" id="stars" aria-hidden="true"></p>
-          <p class="rarity" id="rarity"></p>
-          <div class="medal"><span class="medal-rays"></span><div class="icons" id="icons"></div></div>
-          <p class="title" id="title"></p>
-          <p class="note" id="note" hidden></p>
-          <p class="wish" id="wish"></p>
+          <div class="plate" aria-hidden="true"><span class="moon"></span></div>
+          <div class="icons" id="icons"></div>
+          <div class="words">
+            <p class="title" id="title"></p>
+            <p class="note" id="note" hidden></p>
+            <p class="wish" id="wish"></p>
+          </div>
+          <p class="rarity"><span id="rarity"></span><span class="stars" id="stars" aria-hidden="true"></span></p>
+          <span class="foil" aria-hidden="true"></span>
         </div>
       </div>
     </div>
   </section>
+  <div class="gl" id="gl" aria-hidden="true"></div>
 
   <div class="foot">
     <p class="hint" id="hint" role="status" aria-live="polite">Quti tayyorlanmoqda…</p>
-    <div class="taps" id="taps" hidden><i></i><i></i><i></i></div>
     <div class="actions" id="actions" hidden>
-      <button class="btn gold" id="share" type="button">Do'stlarga ulashish</button>
-      <div class="row">
-        <button class="btn ghost" id="close" type="button">Botga qaytish</button>
-        <button class="btn ghost" id="again" type="button" hidden>Yana ochish</button>
-      </div>
+      <button class="btn" id="share" type="button">Do'stlarga ulashish</button>
+      <button class="btn line" id="close" type="button">Botga qaytish</button>
     </div>
+    <p class="credit">Musiqa: Kevin MacLeod, «Jingle Bells (Calm)», CC BY 3.0</p>
   </div>
-  <p class="credit">Musiqa: Kevin MacLeod, «Jingle Bells (Calm)», CC BY 3.0</p>
 </main>
-
-<div class="fw" id="fw" aria-hidden="true"></div>
-<canvas id="fx" aria-hidden="true"></canvas>
-<div class="flash" id="flash" aria-hidden="true"></div>
+<canvas class="fx" id="fx" aria-hidden="true"></canvas>
 </body>
 </html>

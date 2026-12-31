@@ -229,7 +229,8 @@ async def security(req: web.Request, handler):
 # sovg'a sahifasida cookie/sessiya yo'q (faqat initData) - web.telegram.org ichida ochilishi mumkin
 # blob: - three.js GLB ichidagi teksturalarni blob URL orqali fetch qiladi
 GIFT_CSP = (CSP.replace("frame-ancestors 'none'", "frame-ancestors https://web.telegram.org")
-            .replace("connect-src 'self'", "connect-src 'self' blob:"))
+            .replace("connect-src 'self'", "connect-src 'self' blob:")
+            .replace("font-src https://fonts.gstatic.com", "font-src 'self'"))
 
 
 def _harden(req: web.Request, resp) -> None:
@@ -1206,32 +1207,40 @@ async def _year(uid: int) -> dict:
     return y
 
 
+_DEMO: dict[str, str] = {}  # ochilgan sinov qutilari: token -> sovg'a (ponytail: xotirada, faqat sinov)
+
+
 async def api_gift(req: web.Request) -> web.Response:
     """Mini app: {init, open, demo}. Kim ekanini faqat Telegram imzosi (initData) aytadi.
-    open bo'lmasa - holat; open - db.open_gift (bir marta, tranzaksiyada) + chatga 🎉 xabar.
-    demo - bot egalariga yoki paneldan sinov qutisi olgan odamga (imzoli token): tasodifiy sovg'a, hech narsa yozilmaydi."""
+    open bo'lmasa - holat; open - db.open_gift (bir marta, tranzaksiyada) + botga xabar (handlers.gift_opened).
+    demo - sinov qutisi (/giftdemo yoki paneldan, imzoli token): haqiqiydek bir marta ochiladi, sovg'a tasodifiy,
+    bazaga hech narsa yozilmaydi."""
+    from .handlers import gift_opened
     data = await body(req)
     uid = tg_init_uid(str(data.get("init", ""))[:4096])
     if not uid:
         return web.json_response({"error": "Telegram orqali oching"}, status=403)
     base = {"bot": runner.BOT_USERNAME}
     if data.get("demo"):
-        token = read_token(str(data["demo"])[:512], "giftdemo")
-        if uid not in config.ADMIN_IDS and (not token or token[0] != uid):
+        token = read_token(key := str(data["demo"])[:512], "giftdemo")
+        if not token or token[0] != uid:
             return web.json_response({"error": "Ruxsat yo'q"}, status=403)
-        if not data.get("open"):
-            return ok({**base, "status": "ready", "year": await _year(uid)})
-        prize = random.choices(list(config.GIFT_PRIZES), weights=list(config.GIFT_PRIZES.values()))[0]
-        if prize == "role":
-            prize = f"r_{random.choice(sorted(config.ROLE_PICKS))}"
-        return ok({**base, "status": "ok", **_gift_view(prize)})
+        status = "taken" if key in _DEMO else "ready"
+        if status == "ready" and data.get("open"):
+            prize = random.choices(list(config.GIFT_PRIZES), weights=list(config.GIFT_PRIZES.values()))[0]
+            _DEMO[key] = f"r_{random.choice(sorted(config.ROLE_PICKS))}" if prize == "role" else prize
+            status = "ok"
+            if BOT:
+                runner.spawn(gift_opened(BOT, uid, _DEMO[key], demo=True))
+        year = {} if data.get("open") else {"year": await _year(uid)}
+        return ok({**base, "status": status, **_gift_view(_DEMO.get(key)), **year})
     if not data.get("open"):
         status, prize = await db.gift_status(uid)
         year = {"year": await _year(uid)} if status in ("ready", "taken") else {}
         return ok({**base, "status": status, **_gift_view(prize), **year})
     status, prize, swap = await db.open_gift(uid)
     if status == "ok" and BOT:
-        runner.spawn(runner.send(BOT, uid, texts.gift_won(prize, swap), effect=runner.EFFECT_WIN))
+        runner.spawn(gift_opened(BOT, uid, prize, swap))
     return ok({**base, "status": status, **_gift_view(prize, swap)})
 
 

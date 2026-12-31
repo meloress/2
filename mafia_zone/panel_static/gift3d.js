@@ -1,157 +1,177 @@
-// 🎁 Yangi yil qutisi: haqiqiy 3D (three.js r171, MIT).
-// Model: "Wrapped Red Gift Box" - mint.gg/free-3d-models, CC0. Yoritish: Poly Haven "Christmas Photo Studio 01" HDRI, CC0.
-// gift.js buni import() bilan yuklaydi; WebGL yoki fayllar bo'lmasa gift.js rasmdagi qutiga qaytadi.
+// 🎁 Yangi yil qutisi: haqiqiy 3D (three.js r171, MIT). Quti Donning o'zidek: yo'l-yo'l kostyum, qizil lenta, fedora.
+// gift/box.glb: mint.gg "Gold Gift Box" (body, bow) + "Gray Felt Fedora Hat" (hat), CC0; ranglar shu yerda, shaderda.
+// gift.js buni import() bilan yuklaydi; WebGL yoki fayllar bo'lmasa gift.js rasmdagi qutiga (box.webp) qaytadi.
 import * as THREE from "./three/three.module.min.js";
 import { GLTFLoader } from "./three/GLTFLoader.js";
-import { RGBELoader } from "./three/RGBELoader.js";
+import { RoomEnvironment } from "./three/RoomEnvironment.js";
 
-const CUT = 0.3; // modelning o'z o'lchamida: qopqoq shu balandlikdan yuqorisi (quti tepasi 0.41, bant 0.42..0.95)
-const BOTTOM = -0.94, SCALE = 1.15;
+const BOTTOM = 0.965, TOP = BOTTOM + 0.515; // model o'lchamida: quti tagi 0 ga tushsin, tepasi TOP
+const HAT = 1.24, HAT_Y = TOP + 0.545, BOW_IN = 0.62; // shlyapa kiyilganda bant uning ichiga sig'adigan o'lcham
+const GRAV = 15, FOV = 28;
 
-export async function mount(host, { reduce = false, asset = (f) => f } = {}) {
-  const [gltf, hdr] = await Promise.all([
-    new GLTFLoader().loadAsync(asset("gift/box.glb")),
-    new RGBELoader().loadAsync(asset("gift/studio.hdr")),
-  ]);
+// asl rang (sariq qog'oz / qizil lenta, kulrang namat / qora tasma) faqat niqob: qaysi joy nima ekanini aytadi
+const SUIT = {
+  map: `float paper = smoothstep(.12, .30, diffuseColor.g);
+    float u = abs(vON.x) > .5 ? vObj.z : vObj.x;
+    float line = 1. - smoothstep(.0045, .0045 + fwidth(u), abs(fract(u * 10. + .5) - .5) * .1);
+    line *= smoothstep(.93, .98, max(max(abs(vON.x), abs(vON.y)), abs(vON.z))); // yumaloq qirralarda chiziq uzuq chiqmasin
+    diffuseColor.rgb = mix(vec3(.60, .004, .014) * (.45 + .8 * diffuseColor.r), mix(vec3(.006, .005, .007), vec3(.50, .48, .47), line * .8), paper);`,
+  rough: "roughnessFactor = mix(.30, .74, smoothstep(.12, .30, texture2D(map, vMapUv).g));", metal: "",
+};
+const FELT = {
+  map: `float felt = smoothstep(.02, .06, dot(diffuseColor.rgb, vec3(.333)));
+    diffuseColor.rgb = mix(vec3(1., .56, .10), vec3(.008, .007, .009), felt);`,
+  rough: "float fm = smoothstep(.02, .06, dot(texture2D(map, vMapUv).rgb, vec3(.333))); roughnessFactor = mix(.26, .82, fm);",
+  metal: "metalnessFactor = mix(.8, 0., fm);",
+};
+function dress(m, c) {
+  m.onBeforeCompile = (s) => {
+    const v = "varying vec3 vObj; varying vec3 vON;\n";
+    s.vertexShader = v + s.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvObj = position; vON = normal;");
+    s.fragmentShader = v + s.fragmentShader.replace("#include <map_fragment>", `#include <map_fragment>\n${c.map}`)
+      .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>\n${c.rough}`)
+      .replace("#include <metalnessmap_fragment>", `#include <metalnessmap_fragment>\n${c.metal}`);
+  };
+  m.customProgramCacheKey = () => c.map;
+}
+
+// host - butun ekran (shlyapa bemalol uchsin), anchor - quti turadigan joy
+export async function mount(host, { anchor, reduce = false, asset = (f) => f } = {}) {
+  const gltf = await new GLTFLoader().loadAsync(asset("gift/box.glb"));
   const canvas = document.createElement("canvas");
-  canvas.className = "gl";
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  let pr = Math.min(window.devicePixelRatio || 1, 2);
+  renderer.setPixelRatio(pr);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.25;
+  renderer.toneMappingExposure = 1.15;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  renderer.localClippingEnabled = true;
 
   const scene = new THREE.Scene();
-  hdr.mapping = THREE.EquirectangularReflectionMapping;
   const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromEquirectangular(hdr).texture;
-  scene.environmentRotation = new THREE.Euler(0, 1.2, 0);
-  scene.environmentIntensity = 1.2;
-  hdr.dispose(); pmrem.dispose();
+  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  scene.environmentIntensity = 0.55;
+  pmrem.dispose();
+  const camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 80);
 
-  const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 60);
-  const look = new THREE.Vector3(0, 0.95, 0);
+  const key = new THREE.DirectionalLight(0xfff2df, 3.4);
+  key.position.set(2.5, 5, 4); key.castShadow = true;
+  key.shadow.mapSize.set(1024, 1024); key.shadow.bias = -0.0005; key.shadow.radius = 5;
+  Object.assign(key.shadow.camera, { left: -3.2, right: 3.2, top: 5, bottom: -2.4 });
+  const rim = new THREE.DirectionalLight(0xffffff, 2.4); rim.position.set(-4, 3, -3);
+  const inner = new THREE.PointLight(0xffc45a, 0, 5, 1.4); inner.position.set(0, TOP + 0.25, 0);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), new THREE.ShadowMaterial({ opacity: 0.36 }));
+  ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true;
+  const rig = new THREE.Group(), box = new THREE.Group();
+  scene.add(key, rim, ground, rig); rig.add(box, inner); // chiroq quti ichida bo'lsa, quti yo'qolganda shaderlar qayta yig'ilib qotadi
 
-  // tepadan iliq projektor (soya beradi), orqadan sovuq kontur, ichkaridan oltin nur
-  const key = new THREE.SpotLight(0xfff0d6, 60, 0, 0.42, 0.65, 2);
-  key.position.set(1.2, 7.5, 4); key.target.position.set(0, 0.8, 0);
-  key.castShadow = true; key.shadow.mapSize.set(1024, 1024); key.shadow.bias = -0.0004; key.shadow.radius = 6;
-  scene.add(key, key.target);
-  const rim = new THREE.DirectionalLight(0x9db4ff, 1.4); rim.position.set(-4, 3, -4); scene.add(rim);
-  const inner = new THREE.PointLight(0xffd27a, 0, 6, 1.6); scene.add(inner);
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), new THREE.ShadowMaterial({ opacity: 0.5 }));
-  ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+  const part = {};
+  gltf.scene.traverse((o) => {
+    if (!o.isMesh) return;
+    const n = ["body", "bow", "hat"].find((k) => k === o.name || k === o.parent.name);
+    o.castShadow = o.receiveShadow = true;
+    dress(o.material, n === "hat" ? FELT : SUIT);
+    o.material.side = THREE.DoubleSide;
+    part[n] = o;
+  });
+  const { body, bow, hat } = part, bowG = new THREE.Group(), hatG = new THREE.Group();
+  body.position.y = BOTTOM;
+  bow.position.y = BOTTOM - TOP; bowG.position.y = TOP; bowG.add(bow); // bant quti tepasidan o'sadi
+  hatG.scale.setScalar(HAT); hatG.add(hat);
+  box.add(body, bowG); rig.add(hatG);
 
-  // model ikki nusxa: pastki qism (quti) va yuqori qism (qopqoq + bant), kesish tekisligi bilan
-  const src = gltf.scene;
-  src.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-  function part(keepUp) {
-    const g = src.clone(true);
-    const local = new THREE.Plane(new THREE.Vector3(0, keepUp ? 1 : -1, 0), keepUp ? -CUT : CUT);
-    const world = new THREE.Plane();
-    g.traverse((o) => {
-      if (!o.isMesh) return;
-      o.material = o.material.clone();
-      o.material.side = THREE.DoubleSide; // kesilgan joydan ichki devor ko'rinadi
-      o.material.clippingPlanes = [world];
-      o.material.clipShadows = true;
-    });
-    const wrap = new THREE.Group(); wrap.add(g);
-    return { wrap, inner: g, sync() { world.copy(local).applyMatrix4(g.matrixWorld); } };
-  }
-  const rig = new THREE.Group(); scene.add(rig);
-  const boxG = new THREE.Group(); boxG.scale.setScalar(SCALE); rig.add(boxG);
-  const bodyP = part(false), lidP = part(true);
-  for (const p of [bodyP, lidP]) p.inner.position.y = -BOTTOM;
-  // qopqoq aylanishi uchun markazi kesish chizig'ida bo'lsin
-  const LID_Y = CUT - BOTTOM;
-  lidP.wrap.position.y = LID_Y; lidP.inner.position.y = -BOTTOM - LID_Y;
-  boxG.add(bodyP.wrap, lidP.wrap);
-  inner.position.set(0, LID_Y * SCALE, 0);
+  // shlyapa ostidan sizib chiqadigan nur: yumshoq dog'
+  const gc = document.createElement("canvas"); gc.width = gc.height = 128;
+  const g2 = gc.getContext("2d"), gr = g2.createRadialGradient(64, 64, 0, 64, 64, 64);
+  gr.addColorStop(0, "rgba(255,226,150,1)"); gr.addColorStop(0.25, "rgba(255,190,70,.75)"); gr.addColorStop(1, "rgba(255,150,30,0)");
+  g2.fillStyle = gr; g2.fillRect(0, 0, 128, 128);
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(gc), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+  glow.position.y = TOP + 0.12; rig.add(glow);
 
-  // ichidagi nur: kesish joyida yorug' tekislik
-  const glowMat = new THREE.MeshBasicMaterial({ color: 0xffe6a0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
-  const glowPlane = new THREE.Mesh(new THREE.PlaneGeometry(1.36, 1.36), glowMat);
-  glowPlane.rotation.x = -Math.PI / 2; glowPlane.position.y = LID_Y - 0.01; bodyP.wrap.add(glowPlane);
-
-  host.prepend(canvas);
   canvas.style.opacity = "0";
-  requestAnimationFrame(() => { canvas.style.transition = "opacity .6s"; canvas.style.opacity = ""; });
+  host.append(canvas);
+  requestAnimationFrame(() => { canvas.style.opacity = ""; });
 
-  const st = { glow: 0, glowT: 0, lift: 0, liftT: 0, tilt: 0, tiltT: 0, sq: 0, sqV: 0, spin: 0, spinV: 0, shake: 0,
-    open: -1, flash: 0, lidV: new THREE.Vector3(), lidW: new THREE.Vector3(), done: false };
-  const clock = new THREE.Clock();
-  let w = 0, h = 0, raf = 0, alive = true;
-  function size() {
-    const r = host.getBoundingClientRect();
-    if (!r.width || !r.height || (r.width === w && r.height === h)) return;
-    w = r.width; h = r.height;
-    renderer.setSize(w, h, false);
-    camera.aspect = w / h;
-    // tor ekranda kamerani uzoqlashtiramiz, quti doim sig'adi
-    const dist = Math.max(9, 4.2 / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect));
-    camera.position.set(0, dist * 0.3, dist);
-    camera.lookAt(look);
-    camera.updateProjectionMatrix();
+  const st = { spin: 0, spinV: 0, sq: 0, sqV: 0, y: 0, v: 0, jump: null, tilt: -0.05, tiltT: -0.05, bow: BOW_IN,
+    glow: 0, glowT: 0, shake: 0, open: -1, fly: new THREE.Vector3(), W: 0, H: 0 };
+  function place() { // quti doim anchor markazida: kamera burchagi o'zgarmaydi, ko'rinish suriladi
+    const W = host.clientWidth, H = host.clientHeight, a = anchor.getBoundingClientRect();
+    if (!W || !H || !a.height) return;
+    if (W !== st.W || H !== st.H) { renderer.setSize(W, H, false); st.W = W; st.H = H; }
+    const px = Math.min(a.width / 2.55, a.height / 3.05); // 1 birlik necha piksel
+    const dist = H / (px * 2 * Math.tan(THREE.MathUtils.degToRad(FOV / 2)));
+    camera.aspect = W / H;
+    camera.position.set(0, 1.12 + dist * 0.17, dist);
+    camera.lookAt(0, 1.12, 0);
+    camera.setViewOffset(W, H, W / 2 - (a.left + a.width / 2), H / 2 - (a.top + a.height / 2), W, H);
   }
-  const ro = new ResizeObserver(size); ro.observe(host); size();
+  const ro = new ResizeObserver(place); ro.observe(host); ro.observe(anchor); place();
 
+  const clock = new THREE.Clock(), TAU = Math.PI * 2;
+  let raf = 0, alive = true, slow = 0;
+  const jump = (v, axis) => { st.v = v; st.jump = { t: 0, T: (v + Math.sqrt(v * v + 2 * GRAV * st.y)) / GRAV, axis }; };
   function frame() {
     if (!alive) return;
     raf = requestAnimationFrame(frame);
-    if (document.hidden || document.body.classList.contains("story-on")) return; // hikoya paytida quti ko'rinmaydi: GPU bo'sh turadi
-    const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
-    const k = 1 - Math.pow(0.0015, dt); // silliq yaqinlashish
-    st.glow += (st.glowT - st.glow) * k; st.lift += (st.liftT - st.lift) * k * 1.4; st.tilt += (st.tiltT - st.tilt) * k;
-    st.sqV += (-170 * st.sq - 11 * st.sqV) * dt; st.sq += st.sqV * dt; // prujina
-    st.spinV *= Math.pow(0.12, dt); st.spin += st.spinV * dt;
-    rig.rotation.y = (reduce ? -0.5 : -0.5 + Math.sin(t * 0.5) * 0.42) + st.spin;
-    rig.position.y = reduce ? 0 : Math.sin(t * 1.7) * 0.04 + 0.04;
-    boxG.scale.set(SCALE * (1 - st.sq * 0.6), SCALE * (1 + st.sq), SCALE * (1 - st.sq * 0.6));
-    if (st.shake) {
-      rig.position.x = (Math.random() - 0.5) * 0.06 * st.shake; rig.position.z = (Math.random() - 0.5) * 0.06 * st.shake;
-      boxG.rotation.z = (Math.random() - 0.5) * 0.07 * st.shake;
-    } else { rig.position.x = rig.position.z = 0; boxG.rotation.z *= 0.8; }
-    const lid = lidP.wrap, body = bodyP.wrap;
+    if (document.hidden || document.body.classList.contains("story-on")) { clock.getDelta(); return; } // hikoya paytida GPU bo'sh
+    const raw = clock.getDelta(), dt = Math.min(raw, 0.04), t = clock.elapsedTime, k = 1 - Math.pow(0.002, dt);
+    if (pr > 1 && (slow = raw > 0.028 ? slow + 1 : Math.max(0, slow - 1)) > 24) { slow = 0; pr = Math.max(1, pr - 0.4); renderer.setPixelRatio(pr); renderer.setSize(st.W, st.H, false); } // sekin telefon: aniqlik pasayadi, harakat silliq qoladi
+    st.glow += (st.glowT - st.glow) * k; st.tilt += (st.tiltT - st.tilt) * k;
+    st.sqV += (-190 * st.sq - 12 * st.sqV) * dt; st.sq += st.sqV * dt; // prujina
+    st.spinV *= Math.pow(0.1, dt); st.spin += st.spinV * dt;
+    if (st.open < 0) rig.rotation.y = (reduce ? -0.38 : -0.38 + Math.sin(t * 0.7) * 0.2) + st.spin;
+    const s = st.open < 0 ? 1 : Math.max(0.001, 1 - Math.pow(Math.min(1, st.open / 0.28), 2)); // ochilganda tepasiga so'riladi
+    box.scale.set((1 - st.sq * 0.6) * s, (1 + st.sq) * s, (1 - st.sq * 0.6) * s); box.position.y = TOP * (1 - s);
+    const j = () => (Math.random() - 0.5) * st.shake;
+    rig.position.set(j() * 0.07, 0, j() * 0.07); box.rotation.z = j() * 0.06;
+
+    let rx = 0.02, ry = 0;
     if (st.open < 0) {
-      lid.position.y = LID_Y + st.lift; lid.rotation.z = st.tilt; lid.rotation.x = st.tilt * 0.5;
-    } else { // qopqoq uchib ketadi, quti cho'kadi
-      const o = (st.open += dt);
-      st.lidV.y -= 3.2 * dt;
-      lid.position.addScaledVector(st.lidV, dt);
-      lid.rotation.x += st.lidW.x * dt; lid.rotation.y += st.lidW.y * dt; lid.rotation.z += st.lidW.z * dt;
-      if (o > 0.25) {
-        const s = Math.max(0.001, 1 - Math.pow(Math.min(1, (o - 0.25) / 0.75), 2));
-        body.scale.setScalar(s); body.position.y = -(1 - s) * 0.4;
+      if (st.shake) { st.y += (0.2 + Math.random() * 0.12 - st.y) * 0.3; rx += j() * 0.2; } // ichidan nimadir turtyapti
+      else if (st.y > 0 || st.v > 0) {
+        st.v -= GRAV * dt; st.y += st.v * dt;
+        if (st.jump) {
+          const q = Math.min(1, (st.jump.t += dt) / st.jump.T), a = TAU * q * q * (3 - 2 * q);
+          if (st.jump.axis === "x") rx -= a; else ry += a;
+        }
+        if (st.y <= 0) { // qo'ndi: quti ozgina cho'kadi, shlyapa bir marta yengil sakraydi
+          st.y = 0; st.sqV -= Math.min(3.2, -st.v * 0.5); st.v = st.jump ? 1.3 : 0; st.jump = null;
+        }
       }
-      lid.visible = lid.position.y < 14; body.visible = body.scale.x > 0.01;
-      st.flash *= Math.pow(0.25, dt);
-      if (o > 2.6 && !st.done) { st.done = true; boxG.visible = false; ground.visible = false; }
+      hatG.position.set(0, HAT_Y + TOP * st.sq + st.y + (reduce ? 0 : Math.sin(t * 2.2) * 0.012), 0);
+      hatG.rotation.set(rx, ry, st.tilt + j() * 0.1);
+      st.bow += (Math.min(1.05, BOW_IN + st.y * 0.9) - st.bow) * Math.min(1, dt * 22); bowG.scale.setScalar(st.bow);
+    } else { // shlyapa kameraga qarab otiladi, quti nur ichida yo'qoladi
+      const o = (st.open += dt);
+      hatG.position.addScaledVector(st.fly, dt); hatG.rotation.x -= 6 * dt; hatG.rotation.z += 2.2 * dt;
+      box.visible = s > 0.01; ground.visible = false; st.glowT = 0;
+      if (hatG.position.z > camera.position.z || o > 1.6) { host.hidden = true; alive = false; cancelAnimationFrame(raf); return; }
     }
-    glowMat.opacity = Math.min(1, st.glow * 1.2);
-    inner.intensity = st.glow * 9 + st.flash * 60;
-    scene.updateMatrixWorld();
-    bodyP.sync(); lidP.sync();
+    glow.material.opacity = Math.min(1, st.glow); glow.scale.setScalar(2.6 + st.glow * 1.4 + j() * 0.5); inner.intensity = st.glow * 26;
     renderer.render(scene, camera);
   }
+  // birinchi kadr (shader, tekstura, soya) shu yerda, hikoya o'qilayotganda: quti sahnasi qotmasdan ochiladi
+  await renderer.compileAsync(scene, camera);
+  renderer.render(scene, camera);
+  clock.getDelta();
   frame();
 
   return {
-    tap(n) {
-      st.sqV -= n === 1 ? 2.6 : 3.4; st.spinV += n === 1 ? 4.5 : -6;
-      st.glowT = n === 1 ? 0.35 : 0.7; st.liftT = n === 1 ? 0.04 : 0.11; st.tiltT = n === 1 ? 0.03 : -0.08;
+    enter() { if (reduce) return; st.y = 2.7; jump(0, "y"); st.sqV += 5; }, // osmondan tushib kiyiladi
+    tap(n) { // 1: shlyapa aylanib sakraydi, 2: havoda umbaloq oshadi
+      if (reduce) return;
+      st.sqV -= 2.4; st.spinV += n === 1 ? 3 : -4.5;
+      jump(n === 1 ? 5 : 6.4, n === 1 ? "y" : "x");
+      st.tiltT = n === 1 ? 0.06 : -0.08; st.glowT = n === 1 ? 0 : 0.25;
     },
-    charge() { st.shake = 1; st.glowT = 1; st.liftT = 0.2; st.tiltT = 0.06; st.spinV += 10; },
-    cancel() { st.shake = 0; st.glowT = 0.7; st.liftT = 0.11; },
+    charge() { st.shake = reduce ? 0 : 1; st.glowT = 1; st.jump = null; st.v = 0; st.spinV += 9; },
+    cancel() { st.shake = 0; st.glowT = 0.25; },
     open() {
-      st.shake = 0; st.open = 0; st.flash = 1; st.glowT = 1.4;
-      st.lidV.set(-1.0, 6.5, 0.6); st.lidW.set(2.2, 3.5, -2.6);
-      st.sqV -= 2;
+      st.shake = 0; st.open = 0; st.sqV -= 3;
+      st.spinV = 0;
+      rig.updateMatrixWorld(); st.fly.copy(camera.position); st.fly.y += 0.9; rig.worldToLocal(st.fly).sub(hatG.position).multiplyScalar(1.25); // 0,8 s da kamera tepasidan o'tadi
     },
-    lock(on) { canvas.style.filter = on ? "grayscale(.8) brightness(.55)" : ""; },
-    dispose() { alive = false; cancelAnimationFrame(raf); ro.disconnect(); renderer.dispose(); },
+    lock(on) { canvas.style.filter = on ? "grayscale(1) brightness(.8)" : ""; },
+    dispose() { alive = false; cancelAnimationFrame(raf); ro.disconnect(); renderer.dispose(); canvas.remove(); },
   };
 }

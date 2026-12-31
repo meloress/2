@@ -874,6 +874,15 @@ async def gift_status(uid: int) -> tuple[str, str | None]:
         return ("ready" if await s.scalar(select(func.count()).select_from(GiftTicket)) else "wait"), None
 
 
+async def played_chats(uid: int, limit: int | None = 8) -> list[tuple[int, str]]:
+    """Odam o'ynagan guruhlar (chat_id, nomi), oxirgi o'ynagani birinchi; bot admin bo'lmaganlari chiqmaydi."""
+    async with Session() as s:
+        return [tuple(r) for r in await s.execute(
+            select(Group.chat_id, Group.title).join(GamePlayer, GamePlayer.chat_id == Group.chat_id)
+            .where(GamePlayer.user_id == uid, Group.bot_ok.is_(True)).group_by(Group.chat_id, Group.title)
+            .order_by(func.max(GamePlayer.game_id).desc()).limit(limit))]
+
+
 YEAR = 2026  # "2026-yil siz bilan": sovg'a qutisidan oldingi hikoya (panel /api/gift)
 YEAR_TTL = 600  # s: bir odamning hikoyasi va hammaning g'alabalari xotirada shuncha turadi
 MONTHS = ["yanvar", "fevral", "mart", "aprel", "may", "iyun", "iyul", "avgust", "sentyabr", "oktyabr", "noyabr", "dekabr"]

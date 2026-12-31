@@ -1358,10 +1358,14 @@ DONATE_HOW = ("💎 <b>Guruhga olmos</b>: <code>/donate 5</code> — 5 olmosingi
 DONATE_PM = "💎 Olmosni guruhga berish uchun o'sha guruhda <code>/donate 5</code> yozing."
 
 
+def group_url(r: dict) -> str:
+    """Ochiq guruh - t.me/username, yopiq - taklif havolasi ("" - yo'q)."""
+    return f"https://t.me/{r['username']}" if r.get("username") else r.get("invite") or ""
+
+
 def group_link(r: dict) -> str:
-    """Guruh nomi - bosilsa guruh ochiladi (ochiq: t.me/username, yopiq: taklif havolasi); havola yo'q - oddiy nom."""
-    name = escape(pro.short(r["title"]))
-    url = f"https://t.me/{r['username']}" if r.get("username") else r.get("invite")
+    """Guruh nomi - bosilsa guruh ochiladi; havola yo'q - oddiy nom."""
+    name, url = escape(pro.short(r["title"])), group_url(r)
     return f'<a href="{escape(url)}">{name}</a>' if url else f"<b>{name}</b>"
 
 
@@ -1414,11 +1418,32 @@ def gift_name(prize: str) -> str:
     return GIFT_NAMES.get(prize, prize)
 
 
-def gift_won(prize: str, swap: int = 0) -> str:
-    """Quti ochildi. swap: cheksiz Pro (Toifa) egasiga Pro o'rniga olmos."""
-    got = f"💎 <b>{swap} olmos</b>\n<i>(sizda cheksiz Pro bor — {gift_name(prize)} o'rniga)</i>" if swap else gift_name(prize)
-    return (f"🎉 <b>Tabriklaymiz!</b>\n\nQutingizdan chiqdi: {got}\n\n"
-            "Sovg'a hisobingizga tushdi. Yangi yilingiz omadli o'tsin! 🎄")
+def _gift_box(prize: str, swap: int) -> str:
+    return "<blockquote>" + (f"💎 <b>{swap} olmos</b>" if swap else gift_name(prize).replace(" + ", "\n")) + "</blockquote>"
+
+
+def gift_won(prize: str, swap: int = 0, group: bool = True, demo: bool = False) -> str:
+    """Quti ochildi: botdagi plakat izohi. swap: cheksiz Pro (Toifa) egasiga Pro o'rniga olmos. group: guruhlariga yuborish
+    tugmalari bor; yo'q (birorta guruhda emas) - o'yinga qaytish chaqirig'i. demo: sinov qutisi, hech narsa tushmaydi."""
+    why = f"<i>Sizda cheksiz Pro bor, shuning uchun {gift_name(prize)} o'rniga olmos.</i>\n" if swap else ""
+    return (f"🎉 <b>Tabriklaymiz!</b> Qutingizdan chiqdi:\n{_gift_box(prize, swap)}\n{why}"
+            + ("<i>Sinov: sovg'a hisobga tushmaydi.</i>" if demo else "Sovg'a hisobingizga tushdi. Yangi yilingiz omadli o'tsin! 🎄")
+            + "\n\n" + (GIFT_SHARE if group else GIFT_RETURN))
+
+
+GIFT_SHARE = "📨 <b>Guruhdoshlaringiz ham ko'rsin!</b>\nSovg'angizni qaysi guruhga yuboramiz? 👇"
+GIFT_RETURN = ("🎮 <b>O'yinga qayting!</b>\nGuruhlarimizda o'yin ham, yangi do'stlar ham sizni kutyapti. "
+               "Birini tanlab kiring 👇")
+GIFT_SHARING = "📨 Yuborilmoqda…"
+GIFT_SHARED = "✅ Bu guruhga yuborilgan."
+GIFT_SHARE_NO = "Bu guruhga yuborib bo'lmadi. Siz ham, bot ham o'sha guruhda bo'lishi kerak."
+GIFT_POST_DEMO = "\n\n<i>Sinov: guruhga shunday boradi, hozir faqat sizga ko'rsatildi.</i>"
+
+
+def gift_post(uid: int, name: str, prize: str, swap: int = 0) -> str:
+    """Guruhga boradigan plakat izohi."""
+    return (f"🎄 <b>Yangi yil muborak, do'stlar!</b>\n\n{mention(uid, name)} yangi yil qutisini ochdi. Ichidan chiqdi:\n"
+            f"{_gift_box(prize, swap)}\n🎁 Siz ham qutingizni oching!")
 
 
 def season_won(key: str, place: int, prize: int) -> str:

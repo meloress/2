@@ -2,6 +2,8 @@ import asyncio
 import logging
 import re
 import time
+import unicodedata
+from collections import defaultdict
 from datetime import timedelta
 from html import escape
 from pathlib import Path
@@ -15,8 +17,8 @@ from . import config, crocodile, db, moderation, pro, runner, texts, vidjet
 from .engine.game import CONFIRM, DAY, FINISHED, NIGHT, VOTING
 from .engine.roles import MAFIA, NEUTRAL, ROLES, TOWN
 from .engine.setup import CORE
-from .runner import (JOIN_CODE, NEXT, OFFERS, PLAYING, RUNNERS, Runner, _call, spawn, back_btn, pro_btn, bot_link, edit, eph, grid,
-                     bold_kb, invite_btn, profile_kb, send, send_eph, MENU_FROM, menu_back)
+from .runner import (EFFECT_WIN, JOIN_CODE, NEXT, OFFERS, PLAYING, RUNNERS, Runner, _call, spawn, back_btn, pro_btn, bot_link, edit, eph,
+                     grid, group_free, bold_kb, invite_btn, profile_kb, send, send_eph, MENU_FROM, menu_back)
 
 log = logging.getLogger(__name__)
 router = Router()
@@ -177,6 +179,11 @@ async def is_admin(bot: Bot, chat_id: int, uid: int, msg: Message | None = None)
         return True
     m = await bot.get_chat_member(chat_id, uid)
     return m.status in ("administrator", "creator")
+
+
+def in_chat(m) -> bool:
+    """get_chat_member javobi bo'yicha odam hozir guruhdami (javob kelmasa - yo'q)."""
+    return bool(m) and m.status not in ("left", "kicked") and (m.status != "restricted" or getattr(m, "is_member", True))
 
 
 # ============ GURUH ============
@@ -600,8 +607,7 @@ async def cb_giveaway(cq: CallbackQuery, bot: Bot):
         _early.add(key)  # keyin qayta bosib ham ololmaydi
         return await alert(cq, texts.GIVEAWAY_EARLY)
     # ochiq guruhda a'zo bo'lmagan ham xabarni ko'radi: tarqatma faqat a'zolarga (xato bo'lsa ham bermaymiz)
-    m = await _call(bot.get_chat_member, cq.message.chat.id, cq.from_user.id)
-    if not m or m.status in ("left", "kicked") or (m.status == "restricted" and not getattr(m, "is_member", True)):
+    if not in_chat(await _call(bot.get_chat_member, cq.message.chat.id, cq.from_user.id)):
         return await alert(cq, texts.GIVEAWAY_MEMBERS)
     g = await db.claim(gid, cq.from_user.id) if me else None
     if not g:  # oyna bo'lib chiqadi: olgan bo'lsa - shuni, bo'lmasa - tugagan
@@ -858,6 +864,8 @@ async def cmd_start(msg: Message, bot: Bot, command: CommandObject):
         return await send_panel_link(msg)
     if arg == "pro":  # guruhdagi /mepro "Pro olish" tugmasi
         return await cmd_pro(msg)
+    if arg == "gift" and (await db.gift_status(msg.from_user.id))[0] == "ready":  # guruhga yuborilgan sovg'a plakati tugmasi
+        return await send(bot, msg.chat.id, texts.GIFT_PM, gift_kb())
     if arg.startswith("join"):
         u = await db.get_user(msg.from_user.id)
         if u and u.dollars <= config.DEBT_LIMIT:
@@ -1559,8 +1567,9 @@ def gift_kb(demo: str = "") -> Kb:
 
 @router.message(Command("giftdemo"), PRIVATE, F.from_user.id.in_(config.ADMIN_IDS))
 async def cmd_giftdemo(msg: Message, bot: Bot):
-    """Bot egasi uchun: quti xabari va mini ilova sinovda (tasodifiy sovg'a, hech narsa berilmaydi)."""
-    await send(bot, msg.chat.id, texts.GIFT_PM, gift_kb(demo="1"))
+    """Bot egasi uchun sinov qutisi: hammasi haqiqiydek (bir marta ochiladi), lekin hech narsa berilmaydi."""
+    from . import panel
+    await send(bot, msg.chat.id, texts.GIFT_PM, gift_kb(panel.make_token("giftdemo", msg.from_user.id, panel.GIFT_DEMO_TTL)))
 
 
 async def new_year_gift(bot: Bot) -> None:
@@ -1587,10 +1596,103 @@ async def cb_gift(cq: CallbackQuery):
     if status != "ok":
         msg = {"taken": texts.GIFT_TAKEN, "none": texts.GIFT_NONE, "late": texts.GIFT_LATE, "wait": texts.GIFT_WAIT}
         return await cq.answer(msg[status], show_alert=True)
-    text = texts.gift_won(prize, swap)
-    if not await edit(cq.bot, cq.message.chat.id, cq.message.message_id, text):
-        await send(cq.bot, cq.from_user.id, text)
     await cq.answer("🎉")
+    await gift_opened(cq.bot, cq.from_user.id, prize, swap)
+
+
+# ---------- ochilgan sovg'a botda: guruhlariga yuborish yoki o'yinga qaytish ----------
+POSTERS = Path(__file__).with_name("gift_posters")  # <sovg'a>.jpg; Toifa egasining olmosi - g<son>.jpg
+_POSTER_ID: dict[str, str] = {}  # plakat -> Telegram file_id (bir marta yuklanadi)
+SHARE_FREE = 12  # guruh limitida shuncha joy bo'sh bo'lsagina plakat boradi: o'yin xabarlari sovg'alarni kutib qolmaydi
+_SHARE_LOCK: dict[int, asyncio.Lock] = defaultdict(asyncio.Lock)  # guruhga plakatlar navbat bilan
+_SHARED: dict[tuple[int, int, int], str | None] = {}  # (odam, xabar, guruh) -> guruhdagi xabar havolasi; None - navbatda.
+# ponytail: xotirada; restartdan keyin ham qayta yuborilmaydi: yuborilgan guruh tugmasi xabarning o'zida ✅ havola bo'lib qoladi
+_RETURN: dict = {"at": -1e9, "groups": [], "lock": asyncio.Lock()}
+
+
+async def gift_photo(bot: Bot, chat_id: int, prize: str, swap: int, caption: str, kb: Kb | None = None, **kw):
+    """Sovg'a plakati + izoh; rasm yuborilmasa - oddiy matn."""
+    name = f"g{swap}" if swap else prize
+    await runner._group_slot(chat_id)
+    for photo in filter(None, (_POSTER_ID.get(name), FSInputFile(POSTERS / f"{name}.jpg"))):
+        if m := await _call(bot.send_photo, chat_id, photo, caption=caption, reply_markup=kb, **kw):
+            _POSTER_ID[name] = m.photo[-1].file_id
+            return m
+    return await send(bot, chat_id, caption, kb)
+
+
+async def return_groups(bot: Bot) -> list[tuple[str, str]]:
+    """config.RETURN_GROUPS (nomi, havola). Havolasi yozilmagani TOP ro'yxatidan nomi bo'yicha topiladi (LINK_TTL da bir marta);
+    bot havola ololmasa - chiqmaydi."""
+    async with _RETURN["lock"]:  # yarim tunda hamma birdan ochadi: ro'yxat bir marta tuzilsin
+        if time.monotonic() - _RETURN["at"] >= LINK_TTL:
+            out, top = [], await db.top_groups(None)
+            for name, url in config.RETURN_GROUPS:
+                word = name.split()[0].lower()
+                for r in () if url else top:
+                    if (word in unicodedata.normalize("NFKC", r["title"]).lower() and await check_group(bot, r)
+                            and (url := texts.group_url(r))):
+                        name = r["title"]
+                        break
+                if url:
+                    out.append((name, url))
+            _RETURN.update(at=time.monotonic(), groups=out)
+        return _RETURN["groups"]
+
+
+async def gift_opened(bot: Bot, uid: int, prize: str, swap: int = 0, demo: bool = False) -> None:
+    """🎁 Quti ochilgach botga (egasining talabi 2026-12-31): sovg'a plakati va uni o'ynayotgan guruhlariga yuborish tugmalari;
+    birorta guruhda bo'lmagan odamga - o'yinga qaytish chaqirig'i va guruh havolalari. demo: bot egasiga ikkala ko'rinish ham."""
+    chats = await db.played_chats(uid)
+    here = await asyncio.gather(*(_call(bot.get_chat_member, chat, uid) for chat, _ in chats))
+    chats = [c for c, m in zip(chats, here) if in_chat(m)]
+    for group in (True, False) if demo and chats and uid in config.ADMIN_IDS else (bool(chats),):
+        rows = ([[Btn(text=f"📨 {pro.short(title)}", callback_data=f"sg:{chat}" + (f":{prize}" if demo else ""))] for chat, title in chats]
+                if group else [[Btn(text=f"🎮 {pro.short(name)}", url=url)] for name, url in await return_groups(bot)])
+        await gift_photo(bot, uid, prize, swap, texts.gift_won(prize, swap, group, demo), Kb(inline_keyboard=rows),
+                         message_effect_id=EFFECT_WIN)
+
+
+@router.callback_query(F.data.startswith("sg:"))
+async def cb_gift_share(cq: CallbackQuery, bot: Bot):
+    """📨 Guruh tugmasi: sovg'a plakati shu guruhga boradi (bir marta), tugma ✅ bo'lib, guruhdagi xabarga olib boradi.
+    Sovg'a bazadan olinadi, guruh odamnikimi - tekshiriladi. sg:<guruh>:<sovg'a> - sinov: guruhga emas, o'ziga ko'rsatiladi."""
+    uid, msg_id, (_, chat, *demo) = cq.from_user.id, cq.message.message_id, cq.data.split(":")
+    key = uid, msg_id, (chat := int(chat))
+    if key in _SHARED:
+        return await cq.answer(texts.GIFT_SHARING if _SHARED[key] is None else texts.GIFT_SHARED)
+    _SHARED[key] = None  # await dan oldin: tez-tez bosilsa ham bitta xabar
+    try:
+        prize = demo[0] if demo else (await db.gift_status(uid))[1]
+        if (not (prize in texts.GIFT_NAMES or prize in texts.ITEMS) or chat not in dict(await db.played_chats(uid, None))
+                or not in_chat(await _call(bot.get_chat_member, chat, uid))):
+            return await cq.answer(texts.GIFT_SHARE_NO, show_alert=True)
+        await cq.answer(texts.GIFT_SHARING)
+        tier = db.GIFT.get(prize, (0, 0, (), 0))[3]
+        swap = pro.PACKS[tier][0] if tier and pro.title(uid) else 0  # db.open_gift dagidek
+        text = texts.gift_post(uid, cq.from_user.full_name, prize, swap)
+        kb = Kb(inline_keyboard=[[Btn(text=texts.GIFT_BOX_BTN, url=bot_link("gift"))]])
+        if demo:
+            m = await gift_photo(bot, uid, prize, swap, text + texts.GIFT_POST_DEMO, kb)
+        else:
+            async with _SHARE_LOCK[chat]:
+                while group_free(chat) < SHARE_FREE:
+                    await asyncio.sleep(3)
+                m = await gift_photo(bot, chat, prize, swap, text, kb, disable_notification=True)
+        if not m:
+            return await send(bot, uid, texts.GIFT_SHARE_NO)
+        _SHARED[key] = "" if demo else m.get_url() or ""  # oddiy (super bo'lmagan) guruhda havola yo'q
+    finally:
+        if _SHARED[key] is None:  # yuborilmadi - qayta bosish mumkin
+            del _SHARED[key]
+    mark, rows = texts.USER_MARK, []  # belgi: yozuv qayta qalinlashtirilmasin (runner.BoldButtons)
+    kb = getattr(cq.message, "reply_markup", None)  # juda eski xabarda Telegram bermaydi
+    for b in [b for row in kb.inline_keyboard for b in row] if kb else []:  # birga bosilgan boshqa guruhlar ham ✅ qoladi
+        url = _SHARED.get((uid, msg_id, int(b.callback_data.split(":")[1]))) if b.callback_data else None
+        label = b.text if url is None else "✅ " + b.text.lstrip("📨✅ ")
+        rows.append([Btn(text=f"{mark}{label}{mark}", url=url or b.url, callback_data=None if url else b.callback_data)])
+    if rows:
+        await _call(bot.edit_message_reply_markup, chat_id=uid, message_id=msg_id, reply_markup=Kb(inline_keyboard=rows))
 
 
 async def season_payouts(bot: Bot) -> None:
