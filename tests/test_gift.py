@@ -31,6 +31,7 @@ def test_new_year_gift_flow(monkeypatch):
         await asyncio.sleep(0.05)  # Windows soati ~16 ms qadamda: oxirgi userlar vaqti GIFT_AT ga teng chiqib qolmasin
         monkeypatch.setattr(config, "GIFT_AT", db.now())
         monkeypatch.setattr(config, "GIFT_PRIZES", {"d300": 10, "g5": 5, "prot": 2, "role": 1, "pro2": 2})
+        monkeypatch.setattr(config, "ADMIN_IDS", {77})
         sent = []
 
         async def fake_send(bot, uid, text, kb=None, **kw):
@@ -40,7 +41,10 @@ def test_new_year_gift_flow(monkeypatch):
         await db.gift_prepare()
         assert (await db.open_gift(uids[1]))[0] == "none"  # hali yuborilmagan
         await handlers.new_year_gift(None)
-        assert set(uids) <= set(sent)
+        assert set(uids) <= set(sent) and len(sent) == len(set(sent)) and sent[-1] == 77  # oxirida egasiga hisobot
+        n = len(sent)
+        await handlers.new_year_gift(None)  # qayta ishga tushdi: hech kimga ikkinchi marta bormaydi
+        assert len(sent) == n
         mine = [u for u in uids if u != blocked]
         assert (await db.open_gift(blocked))[0] == "none"
         async with db.Session() as s:

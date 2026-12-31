@@ -1409,7 +1409,8 @@ GIFT_NAMES = {"d300": "💵 <b>300 dollar</b>", "d600": "💵 <b>600 dollar</b>"
 GIFT_TAKEN = "🎁 Siz qutingizni allaqachon ochgansiz."
 GIFT_NONE = "🎁 Sizga sovg'a qutisi yo'q."
 GIFT_LATE = "⌛️ Qutini ochish muddati tugadi."
-GIFT_WAIT = "⏳ Sovg'alar hammaga tarqatilmoqda — bir daqiqadan keyin qayta bosing."
+GIFT_WAIT = "⏳ Sovg'alar hammaga tarqatilmoqda — bir necha daqiqadan keyin qayta bosing."
+GIFT_DONE = "🎁 Yangi yil qutisi <b>{}</b> kishiga yetib bordi. Endi hamma ochishi mumkin."  # bot egasiga
 
 
 def gift_name(prize: str) -> str:

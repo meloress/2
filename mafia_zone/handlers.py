@@ -1581,9 +1581,12 @@ async def new_year_gift(bot: Bot) -> None:
             continue
         try:
             kb = gift_kb()
-            for uid in await db.gift_prepare():
+            for uid in (ids := await db.gift_prepare()):
                 await db.gift_mark(uid, await send(bot, uid, texts.GIFT_PM, kb) is not None)
-            log.info("yangi yil qutisi: %s chipta", await db.gift_tickets())
+            n = await db.gift_tickets()
+            log.info("yangi yil qutisi: %s chipta", n)
+            for uid in config.ADMIN_IDS if ids else ():  # keyingi qayta ishga tushishlarda takrorlanmaydi
+                await send(bot, uid, texts.GIFT_DONE.format(n))
             return
         except Exception:
             log.exception("yangi yil qutisi")

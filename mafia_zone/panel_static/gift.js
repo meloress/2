@@ -571,9 +571,9 @@
     } else {
       state = "closed"; box.disabled = j.status !== "wait"; lock(j.status !== "wait");
       flood("fir"); enter("2027");
-      say({ none: "Sizga sovg'a qutisi yo'q. Qutilar 1-yanvargacha botga kirganlarga berildi.",
+      say({ none: "Sizga sovg'a qutisi yo'q. Qutilar 31-dekabrgacha botga kirganlarga berildi.",
         late: "Qutini ochish muddati 7-yanvarda tugadi.",
-        wait: "Sovg'alar hammaga tarqatilmoqda. Bir daqiqadan keyin qutini bosing." }[j.status] || "Quti topilmadi.");
+        wait: "Sovg'alar hammaga tarqatilmoqda. Bir necha daqiqadan keyin qutini bosing." }[j.status] || "Quti topilmadi.");
     }
   }
   function broken(text) { heavy(); state = "closed"; lock(true); flood("fir"); enter("2027"); say(text); }

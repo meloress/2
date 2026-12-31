@@ -45,7 +45,7 @@ TITLE_MEMBERS, TITLE_GAMES, TITLE_DAYS = 500, 20, 14
 CARD_ADMIN = "jumayeevou"  # karta orqali to'lov: Stars ekranlarida shu adminga havola
 # 🎁 Yangi yil qutisi (egasining talabi 2026-12-17): GIFT_AT dan oldin botda bo'lgan har kimga bitta quti,
 # GIFT_UNTIL gacha ochiladi. Chiptalar soni 1500 kishiga; haqiqiy son - xabar yetib borganlar, foiz saqlanadi
-GIFT_AT = datetime(2026, 12, 31, 19, tzinfo=timezone.utc)  # 2027-01-01 00:00 Toshkent
+GIFT_AT = datetime(2026, 12, 31, 8, 30, tzinfo=timezone.utc)  # 2026-12-31 13:30 Toshkent (00:00 edi, egasi oldinga surdi)
 GIFT_UNTIL = datetime(2027, 1, 7, 19, tzinfo=timezone.utc)  # 2027-01-08 00:00 Toshkent (7-yanvar oxirigacha)
 GIFT_PRIZES = {"d300": 500, "d600": 225, "d2027": 10, "g1": 225, "g3": 90, "g5": 23, "prot": 150, "maskv": 90,
                "role": 75, "pro1": 60, "pro2": 30, "pro3": 22}
