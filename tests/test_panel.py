@@ -159,7 +159,6 @@ def test_balance_items_and_audit_log():
         assert (await c.post(f"/api/users/{USER}/item", json={"item": "bomb", "delta": 1}, headers=hdr)).status == 400
 
         detail = await (await c.get(f"/api/users/{USER}")).json()
-        assert isinstance(detail["transfers"], list)  # o'tkazmalar jurnali panelda
         assert detail["dollars"] == before + 500 and {"code": "shield", "name": detail["items"][0]["name"],
                                                        "qty": 2, "enabled": True} in detail["items"]
         log = await (await c.get("/api/log")).json()
@@ -350,9 +349,11 @@ def test_group_page_and_rights_filter():
         g = await (await c.get(f"/api/groups/{chat}")).json()
         assert (g["total"], g["week"], g["players"], g["gems"]) == (4, 4, 2, 9)
         assert g["teams"] == {"town": 2, "mafia": 0, "neutral": 1, "mode": 1, "draw": 0}
-        assert [(p["id"], p["wins"], p["games"]) for p in g["top"]] == [(OTHER, 4, 4), (USER, 1, 4)]
+        players = (await (await c.get(f"/api/groups/{chat}/players")).json())["items"]
+        assert [(p["id"], p["wins"], p["games"]) for p in players] == [(OTHER, 4, 4), (USER, 1, 4)]
         assert [(p["id"], p["gems"]) for p in g["donors"]] == [(USER, 9)]
-        assert [r["team"] for r in g["recent"]] == ["mode", "neutral", "town", "town"] and g["recent"][0]["players"] == 3
+        recent = (await (await c.get(f"/api/groups/{chat}/games")).json())["items"]
+        assert [r["team"] for r in recent] == ["mode", "neutral", "town", "town"] and recent[0]["players"] == 3
         assert g["owner"]["id"] == USER and g["owner"]["known"] and g["rights"] == "partial" and g["place"]
         assert (await c.get("/api/groups/-100999")).status == 404
         assert (await c.get("/api/groups/abc")).status == 404

@@ -24,7 +24,7 @@ from aiogram.types import (BufferedInputFile, InlineKeyboardButton as Btn, Inlin
                            MenuButtonDefault, MenuButtonWebApp, WebAppInfo)
 from urllib.parse import parse_qsl
 
-from . import config, crocodile, db, pro, runner, texts
+from . import config, crocodile, db, panel_stats, pro, runner, texts
 from .engine.game import CONFIRM, DAY, NIGHT, VOTING
 from .engine.roles import MAFIA, NEUTRAL, ROLES, TOWN
 
@@ -40,6 +40,7 @@ PERMS = ("ban", "games", "groups", "balance", "messages", "payments", "shop")
 PRESETS = {"manager": frozenset(PERMS), "moderator": frozenset({"ban", "games"}), "cashier": frozenset({"payments"}),
            "viewer": frozenset()}
 MAX_AMOUNT = 10 ** 9
+PAGE = 20  # har bir ro'yxat shunchadan
 GIFT_DEMO_TTL = 7 * 86400  # paneldan yuborilgan sinov qutisi shuncha ochiladi
 BOT: Bot | None = None
 
@@ -189,6 +190,19 @@ def as_str(v, hi: int, name: str, required: bool = False) -> str:
     if len(s) > hi:
         raise Bad(f"{name}: {hi} belgidan oshmasin")
     return s
+
+
+def day_arg(req: web.Request, key: str) -> datetime | None:
+    """?from=2027-01-01 - Toshkent kuni boshi."""
+    v = req.query.get(key, "")
+    try:
+        return datetime.strptime(v, "%Y-%m-%d").replace(tzinfo=TZ) if v else None
+    except ValueError:
+        raise Bad("Sana noto'g'ri (masalan 2027-01-31)")
+
+
+def paged(items: list, total: int, page: int, **more) -> web.Response:
+    return ok({"items": items, "total": total, "page": page, "size": PAGE, **more})
 
 
 def page_arg(req: web.Request) -> int:
@@ -433,14 +447,42 @@ async def api_users(req: web.Request) -> web.Response:
         filt = "all"
     page = page_arg(req)
     rows, total = await db.users_page(q, filt, page)
-    return ok({"items": [user_row(u) for u in rows], "total": total, "page": page, "size": 20})
+    return paged([user_row(u) for u in rows], total, page)
+
+
+async def api_search(req: web.Request) -> web.Response:
+    """Bitta maydondan: odam, guruh yoki to'lov raqami (TOP-123)."""
+    d = await panel_stats.search(req.query.get("q", ""), "payments" in req["perms"])
+    return ok({**d, "users": [user_row(u) for u in d["users"]]})
+
+
+async def need_user(uid: int) -> db.User:
+    u = await db.get_user(uid)
+    if not u:
+        raise NotFound("Foydalanuvchi topilmadi")
+    return u
+
+
+async def api_user_games(req: web.Request) -> web.Response:
+    uid, page = path_int(req, "uid"), page_arg(req)
+    await need_user(uid)
+    return paged(*await db.user_games(uid, page), page)
+
+
+async def api_user_transfers(req: web.Request) -> web.Response:
+    uid, page = path_int(req, "uid"), page_arg(req)
+    await need_user(uid)
+    return paged(await db.user_transfers(uid, PAGE, page * PAGE), await db.count_transfers(uid), page)
+
+
+async def api_suspicious(req: web.Request) -> web.Response:
+    days, page = 30 if req.query.get("days") == "30" else 7, page_arg(req)
+    return paged(*await panel_stats.suspicious(days, page), page, days=days)
 
 
 async def api_user(req: web.Request) -> web.Response:
     uid = path_int(req, "uid")
-    u = await db.get_user(uid)
-    if not u:
-        raise NotFound("Foydalanuvchi topilmadi")
+    u = await need_user(uid)
     inv = {i.item: i for i in await db.inventory(uid)}
     p = await db.partner(uid)
     pu = await db.get_user(p) if p else None
@@ -453,8 +495,6 @@ async def api_user(req: web.Request) -> web.Response:
                "partner": {"id": p, "name": pu.full_name if pu else str(p)} if p else None,
                "items": [{"code": c, "name": n, "qty": inv[c].qty if c in inv else 0,
                           "enabled": inv[c].enabled if c in inv else True} for c, n in texts.ITEMS.items()],
-               "history": await db.user_games(uid),
-               "transfers": await db.user_transfers(uid),
                "pro_until": iso(pro.until(uid)), "pro_tier": pro.tier(uid), "pro_title": pro.title(uid),
                "nickname": u.nickname})
 
@@ -476,8 +516,7 @@ async def api_balance(req: web.Request) -> web.Response:
     if delta == 0:
         raise Bad("Miqdor 0 bo'lmasin")
     reason = as_str(d.get("reason"), 200, "Sabab")
-    if not await db.get_user(uid):
-        raise NotFound("Foydalanuvchi topilmadi")
+    await need_user(uid)
     new = await db.change_balance(uid, cur, delta)
     if new is None:
         raise Bad("Balans yetmaydi: ayirgandan keyin manfiy bo'lib qoladi")
@@ -498,8 +537,7 @@ async def api_item(req: web.Request) -> web.Response:
     if item not in texts.ITEMS:
         raise Bad("Bunday buyum yo'q")
     delta = as_int(d.get("delta"), -1000, 1000, "Miqdor")
-    if not await db.get_user(uid):
-        raise NotFound("Foydalanuvchi topilmadi")
+    await need_user(uid)
     qty = await db.item_qty(uid, item, delta)
     await audit(req, "item", uid, f"{item} {delta:+d} -> {qty}")
     return ok({"qty": qty})
@@ -513,8 +551,7 @@ async def api_pro(req: web.Request) -> web.Response:
     d = await body(req)
     days = as_int(d.get("days"), 0, 3650, "Kun")
     tier = as_int(d.get("tier", 3), 1, 3, "Daraja")
-    if not await db.get_user(uid):
-        raise NotFound("Foydalanuvchi topilmadi")
+    await need_user(uid)
     end = await db.set_pro(uid, days, tier)
     await audit(req, "pro", uid, f"Pro {tier} +{days} kun" if days else "olib tashlandi")
     if d.get("notify") is True and end:
@@ -527,8 +564,7 @@ async def api_gift_demo(req: web.Request) -> web.Response:
     Havola imzolangan va faqat shu odamda ochiladi (api_gift: demo)."""
     need(req, "owner")
     uid = path_int(req, "uid")
-    if not await db.get_user(uid):
-        raise NotFound("Foydalanuvchi topilmadi")
+    await need_user(uid)
     if not BOT or not config.PANEL_URL.startswith("https://"):
         raise Bad("Mini ilova ishlamaydi: panel manzili (https) sozlanmagan")
     from .handlers import gift_kb
@@ -542,8 +578,7 @@ async def api_nickname(req: web.Request) -> web.Response:
     """Nickname'ni o'chirish (haqoratli/aldovchi laqab)."""
     need(req, "ban")
     uid = path_int(req, "uid")
-    if not await db.get_user(uid):
-        raise NotFound("Foydalanuvchi topilmadi")
+    await need_user(uid)
     await db.set_nickname(uid, None)
     await audit(req, "nickname", uid, "o'chirildi")
     return ok({"nickname": None})
@@ -654,7 +689,7 @@ async def api_groups(req: web.Request) -> web.Response:
     live = {g["chat_id"] for g in live_games()}
     for g, info in zip(rows, infos):
         g.update(info, live=g["chat_id"] in live)
-    return ok({"items": rows, "total": total, "page": page, "size": 20})
+    return paged(rows, total, page)
 
 
 async def api_group(req: web.Request) -> web.Response:
@@ -676,11 +711,28 @@ async def api_group(req: web.Request) -> web.Response:
     teams = dict.fromkeys(TEAM_KEYS, 0)
     for w, n in g.pop("winners").items():
         teams[team_of(w)] += n
-    for r in g["recent"]:
-        r["team"] = team_of(r.pop("winner") or "")
     place = next((r for r in await db.top_groups(None) if r["chat_id"] == chat), {})
     return ok({**g, **info, "teams": teams, "owner": owner, "link": f"https://t.me/{username}" if username else invite,
                "live": chat in runner.RUNNERS, "place": place.get("place"), "points": place.get("points", 0)})
+
+
+async def need_group(chat: int) -> None:
+    if not await db.group_exists(chat):
+        raise NotFound("Guruh topilmadi")
+
+
+async def api_group_games(req: web.Request) -> web.Response:
+    chat, page = path_int(req, "chat"), page_arg(req)
+    await need_group(chat)
+    items, total = await db.group_games(chat, page)
+    return paged([{**r, "team": team_of(r["winner"] or "")} for r in items], total, page)
+
+
+async def api_group_players(req: web.Request) -> web.Response:
+    chat, page = path_int(req, "chat"), page_arg(req)
+    await need_group(chat)
+    items = [{"id": u, "name": n, "wins": int(w), "games": int(g)} for u, n, w, g in await db.top(chat, PAGE, offset=page * PAGE)]
+    return paged(items, await db.top_count(chat), page)
 
 
 SETTING_RANGES = {k: (lo, hi) for k, (lo, hi, _) in config.TIMER_RANGES.items()}
@@ -689,8 +741,7 @@ SETTING_RANGES = {k: (lo, hi) for k, (lo, hi, _) in config.TIMER_RANGES.items()}
 async def api_group_settings(req: web.Request) -> web.Response:
     need(req, "groups")
     chat = path_int(req, "chat")
-    if not await db.group_exists(chat):
-        raise NotFound("Guruh topilmadi")
+    await need_group(chat)
     d = await body(req)
     cur = await db.group_settings(chat)
     new = dict(cur)
@@ -997,9 +1048,13 @@ async def api_admin_remove(req: web.Request) -> web.Response:
 
 
 async def api_log(req: web.Request) -> web.Response:
-    page = page_arg(req)
-    items, total = await db.get_log(page)
-    return ok({"items": items, "total": total, "page": page, "size": 30})
+    """Filtrlar: admin (id), action, target (odam yoki guruh id), from / to (Toshkent kunlari, ikkalasi ham kiradi)."""
+    page, q = page_arg(req), req.query
+    admin = as_int(q["admin"], 0, 10 ** 15, "Admin") if q.get("admin") else None
+    until = day_arg(req, "to")
+    items, total = await db.get_log(page, PAGE, admin, q.get("action", "")[:32], q.get("target", "")[:64],
+                                    day_arg(req, "from"), until and until + timedelta(days=1))
+    return paged(items, total, page, **await db.log_filters())
 
 
 # ---------- e'lonlar ----------
@@ -1302,8 +1357,12 @@ def make_app() -> web.Application:
     r.add_get("/api/me", api_me)
     r.add_post("/api/logout", api_logout)
     r.add_get("/api/dashboard", api_dashboard)
+    r.add_get("/api/search", api_search)
+    r.add_get("/api/suspicious", api_suspicious)
     r.add_get("/api/users", api_users)
     r.add_get("/api/users/{uid}", api_user)
+    r.add_get("/api/users/{uid}/games", api_user_games)
+    r.add_get("/api/users/{uid}/transfers", api_user_transfers)
     r.add_post("/api/users/{uid}/balance", api_balance)
     r.add_post("/api/users/{uid}/item", api_item)
     r.add_post("/api/users/{uid}/ban", api_ban)
@@ -1315,6 +1374,8 @@ def make_app() -> web.Application:
     r.add_post("/api/games/{chat}/stop", api_game_stop)
     r.add_get("/api/groups", api_groups)
     r.add_get("/api/groups/{chat}", api_group)
+    r.add_get("/api/groups/{chat}/games", api_group_games)
+    r.add_get("/api/groups/{chat}/players", api_group_players)
     r.add_post("/api/groups/{chat}/settings", api_group_settings)
     r.add_post("/api/groups/{chat}/leave", api_group_leave)
     r.add_get("/api/economy", api_economy)

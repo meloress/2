@@ -243,8 +243,9 @@ class Transfer(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
-async def user_transfers(uid: int, limit: int = 30) -> list[dict]:
+async def user_transfers(uid: int, limit: int = 30, offset: int = 0) -> list[dict]:
     """Kim kimga qachon qancha: o'tkazmalar (kind "send") va tarqatmadan olishlar ("giveaway"), yangisi birinchi."""
+    limit += offset  # ikki manbadan shu sahifagacha olinadi, birlashtirilgach kesiladi
     async with Session() as s:
         sent = (await s.execute(select(Transfer.src, Transfer.dst, Transfer.amount, Transfer.currency, Transfer.created_at)
                                 .where((Transfer.src == uid) | (Transfer.dst == uid))
@@ -260,7 +261,15 @@ async def user_transfers(uid: int, limit: int = 30) -> list[dict]:
     rows.sort(key=lambda x: _aware(x[0][4]), reverse=True)  # sort barqaror: bir xil vaqtda - avvalgi tartib
     who = lambda u: {"id": u, "name": names.get(u) or str(u)}
     return [{"at": _aware(at).isoformat(), "kind": kind, "src": who(a), "dst": who(b), "amount": n, "currency": cur or "dollars"}
-            for (a, b, n, cur, at), kind in rows[:limit]]
+            for (a, b, n, cur, at), kind in rows[offset:limit]]
+
+
+async def count_transfers(uid: int) -> int:
+    async with Session() as s:
+        sent = await s.scalar(select(func.count()).select_from(Transfer).where((Transfer.src == uid) | (Transfer.dst == uid)))
+        took = await s.scalar(select(func.count()).select_from(Claim).join(Giveaway, Giveaway.id == Claim.giveaway_id)
+                              .where((Giveaway.sender_id == uid) | (Claim.user_id == uid)))
+    return int(sent or 0) + int(took or 0)
 
 
 class _Rollback(Exception):
@@ -1099,10 +1108,15 @@ def _board(chat_id: int | None, month: str | None, ranked: bool = False):
     return q.add_columns(func.row_number().over(order_by=order).label("pos")) if ranked else q.order_by(*order)
 
 
-async def top(chat_id: int | None = None, limit: int = 10, month: str | None = None) -> list[tuple[int, str, int, int]]:
+async def top(chat_id: int | None = None, limit: int = 10, month: str | None = None, offset: int = 0) -> list[tuple[int, str, int, int]]:
     """[(telegram_id, ism, g'alabalar, o'yinlar)]: umumiy, guruh (chat_id) yoki oylik mavsum (month="2026-10")."""
     async with Session() as s:
-        return [tuple(r) for r in (await s.execute(_board(chat_id, month).limit(limit))).all()]
+        return [tuple(r) for r in (await s.execute(_board(chat_id, month).offset(offset).limit(limit))).all()]
+
+
+async def top_count(chat_id: int) -> int:
+    async with Session() as s:
+        return int(await s.scalar(select(func.count()).select_from(_board(chat_id, None).order_by(None).subquery())) or 0)
 
 
 async def place(uid: int, month: str | None = None) -> tuple[int, int, int] | None:
@@ -1606,17 +1620,42 @@ async def log_action(admin_id: int, action: str, target="", details: str = "") -
         s.add(AdminLog(admin_id=admin_id, action=action[:32], target=str(target)[:64], details=str(details)[:512]))
 
 
-async def get_log(page: int, size: int = 30, action: str = "", target="") -> tuple[list[dict], int]:
-    """admin_id 0 - botning o'zi (masalan, ban muddati tugadi)."""
-    w = [AdminLog.action == action] * bool(action) + [AdminLog.target == str(target)] * bool(target)
+async def get_log(page: int, size: int = 20, admin: int | None = None, action: str = "", target="",
+                  since: datetime | None = None, until: datetime | None = None) -> tuple[list[dict], int]:
+    """Yangisi birinchi. admin_id 0 - botning o'zi (masalan, ban muddati tugadi). target_name - odam yoki guruh nomi
+    (e'lon va to'lov raqamlarida yo'q)."""
+    w = []
+    if admin is not None:
+        w.append(AdminLog.admin_id == admin)
+    if action:
+        w.append(AdminLog.action == action)
+    if target:
+        w.append(AdminLog.target == str(target))
+    if since:
+        w.append(AdminLog.at >= since)
+    if until:
+        w.append(AdminLog.at < until)
     async with Session() as s:
         total = await s.scalar(select(func.count()).select_from(AdminLog).where(*w))
         rows = (await s.execute(select(AdminLog, User.full_name)
                                 .outerjoin(User, User.telegram_id == AdminLog.admin_id).where(*w)
                                 .order_by(AdminLog.id.desc()).offset(page * size).limit(size))).all()
+        on = {r.id: int(r.target) for r, _ in rows if not r.action.startswith(("broadcast", "payment"))
+              and r.target.removeprefix("-").isdigit() and len(r.target) < 19}
+        names = dict((await s.execute(select(User.telegram_id, User.full_name).where(User.telegram_id.in_(on.values())))).all())
+        names |= dict((await s.execute(select(Group.chat_id, Group.title).where(Group.chat_id.in_(on.values())))).all())
     return [{"id": r.id, "at": _aware(r.at).isoformat(), "admin_id": r.admin_id,
-             "admin": "Bot" if not r.admin_id else name or str(r.admin_id),
-             "action": r.action, "target": r.target, "details": r.details} for r, name in rows], total
+             "admin": "Bot" if not r.admin_id else name or str(r.admin_id), "action": r.action, "target": r.target,
+             "target_name": names.get(on.get(r.id)) or None, "details": r.details} for r, name in rows], total
+
+
+async def log_filters() -> dict:
+    """Jurnal filtrlari uchun: kimlar yozgan va qanday amallar bor."""
+    async with Session() as s:
+        admins = (await s.execute(select(AdminLog.admin_id, User.full_name).outerjoin(User, User.telegram_id == AdminLog.admin_id)
+                                  .distinct().order_by(AdminLog.admin_id))).all()
+        actions = (await s.scalars(select(AdminLog.action).distinct().order_by(AdminLog.action))).all()
+    return {"admins": [{"id": a, "name": n or ("Bot" if not a else str(a))} for a, n in admins], "actions": list(actions)}
 
 
 # ---------- statistika ----------
@@ -1683,15 +1722,16 @@ async def users_page(q: str, filt: str, page: int, size: int = 20) -> tuple[list
     return rows, total
 
 
-async def user_games(uid: int, limit: int = 10) -> list[dict]:
+async def user_games(uid: int, page: int, size: int = 20) -> tuple[list[dict], int]:
     async with Session() as s:
+        total = int(await s.scalar(select(func.count()).select_from(GamePlayer).where(GamePlayer.user_id == uid)) or 0)
         rows = (await s.execute(select(GamePlayer, GameRow.finished_at, Group.title)
                                 .join(GameRow, GameRow.id == GamePlayer.game_id)
                                 .outerjoin(Group, Group.chat_id == GamePlayer.chat_id)
                                 .where(GamePlayer.user_id == uid).order_by(GamePlayer.game_id.desc())
-                                .limit(limit))).all()
+                                .offset(page * size).limit(size))).all()
     return [{"game_id": p.game_id, "chat_id": p.chat_id, "group": title or str(p.chat_id), "role": p.role,
-             "won": p.won, "alive": p.alive, "at": _aware(at).isoformat() if at else None} for p, at, title in rows]
+             "won": p.won, "alive": p.alive, "at": _aware(at).isoformat() if at else None} for p, at, title in rows], total
 
 
 async def change_balance(uid: int, currency: str, delta: int) -> int | None:
@@ -1731,7 +1771,7 @@ async def groups_page(q: str, sort: str, page: int, size: int = 20) -> tuple[lis
 
 
 async def group_page(chat_id: int) -> dict | None:
-    """Paneldagi bitta guruh sahifasi: o'yinlar, g'alabalar ulushi, top o'yinchilar, donatlar."""
+    """Paneldagi bitta guruh sahifasi: o'yinlar soni, g'alabalar ulushi, donatlar (o'yinchilar: top, o'yinlar: group_games)."""
     from .runner import FAKE_BASE
     async with Session() as s:
         g = await s.get(Group, chat_id)
@@ -1740,9 +1780,6 @@ async def group_page(chat_id: int) -> dict | None:
         fin = (GameRow.chat_id == chat_id, GameRow.status == "finished")
         rows = (await s.execute(select(GameRow.id, GameRow.winner, GameRow.started_at, GameRow.finished_at)
                                 .where(*fin).order_by(GameRow.id.desc()))).all()
-        sizes = dict((await s.execute(select(GamePlayer.game_id, func.count())
-                                      .where(GamePlayer.game_id.in_([r.id for r in rows[:10]]))
-                                      .group_by(GamePlayer.game_id))).all())
         players = await s.scalar(select(func.count(func.distinct(GamePlayer.user_id)))
                                  .where(GamePlayer.chat_id == chat_id, GamePlayer.user_id < FAKE_BASE))
         gems = await s.scalar(select(func.sum(Donation.gems)).where(Donation.chat_id == chat_id))
@@ -1754,8 +1791,7 @@ async def group_page(chat_id: int) -> dict | None:
     winners: dict[str, int] = {}
     for r in rows:
         winners[r.winner or ""] = winners.get(r.winner or "", 0) + 1
-    mins = lambda r: round((_aware(r.finished_at) - _aware(r.started_at)).total_seconds() / 60) if r.finished_at else None
-    long = [m for r in rows if (m := mins(r)) is not None]
+    long = [m for r in rows if (m := _minutes(r)) is not None]
     week, month = now() - timedelta(days=7), now() - timedelta(days=30)
     return {"chat_id": chat_id, "title": g.title, "username": g.username, "invite": g.invite,
             "created_at": _aware(g.created_at).isoformat(),
@@ -1763,10 +1799,23 @@ async def group_page(chat_id: int) -> dict | None:
             "total": len(rows), "week": sum(_aware(r.started_at) >= week for r in rows),
             "month": sum(_aware(r.started_at) >= month for r in rows), "winners": winners, "players": int(players or 0),
             "avg_minutes": round(sum(long) / len(long)) if long else 0, "gems": int(gems or 0),
-            "top": [{"id": u, "name": n, "wins": int(w), "games": int(gm)} for u, n, w, gm in await top(chat_id)],
-            "donors": [{"id": u, "name": n or str(u), "gems": int(x), "at": _aware(at).isoformat()} for u, n, x, at in donors],
-            "recent": [{"id": r.id, "winner": r.winner, "at": _aware(r.started_at).isoformat(), "minutes": mins(r),
-                        "players": sizes.get(r.id, 0)} for r in rows[:10]]}
+            "donors": [{"id": u, "name": n or str(u), "gems": int(x), "at": _aware(at).isoformat()} for u, n, x, at in donors]}
+
+
+def _minutes(r) -> int | None:
+    return round((_aware(r.finished_at) - _aware(r.started_at)).total_seconds() / 60) if r.finished_at else None
+
+
+async def group_games(chat_id: int, page: int, size: int = 20) -> tuple[list[dict], int]:
+    w = (GameRow.chat_id == chat_id, GameRow.status == "finished")
+    async with Session() as s:
+        total = int(await s.scalar(select(func.count()).select_from(GameRow).where(*w)) or 0)
+        rows = (await s.execute(select(GameRow.id, GameRow.winner, GameRow.started_at, GameRow.finished_at).where(*w)
+                                .order_by(GameRow.id.desc()).offset(page * size).limit(size))).all()
+        sizes = dict((await s.execute(select(GamePlayer.game_id, func.count()).where(GamePlayer.game_id.in_([r.id for r in rows]))
+                                      .group_by(GamePlayer.game_id))).all())
+    return [{"id": r.id, "winner": r.winner, "at": _aware(r.started_at).isoformat(), "minutes": _minutes(r),
+             "players": sizes.get(r.id, 0)} for r in rows], total
 
 
 async def group_ids() -> list[int]:
