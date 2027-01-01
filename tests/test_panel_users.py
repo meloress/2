@@ -57,6 +57,36 @@ def test_debtor_can_be_topped_up():
     run(s)
 
 
+def test_strange_input_never_leaves_a_change_without_a_log():
+    """Bazaga yozib bo'lmaydigan belgi (NUL, yarim surrogat) sababda kelsa, pul o'zgarib, jurnal yozuvi yiqilib qolardi."""
+    async def s(c):
+        hdr, me = {"X-CSRF": await login(c, OWNER)}, f"/api/users/{OTHER}"
+        was, n = (await db.get_user(OTHER)).dollars, (await db.get_log(0))[1]
+        for bad in ("\0x", "\ud800", ["\0"]):
+            for url, d in ((f"{me}/balance", {"currency": "dollars", "delta": 5, "notify": False}), (f"{me}/ban", {"banned": False}),
+                           (f"{me}/item", {"item": "shield", "delta": 1}), ("/api/bad-words", {"words": "salom"})):
+                assert (await c.post(url, json={**d, "reason": bad}, headers=hdr)).status == 400, (url, bad)
+        for url in ("/api/users?q=%00", "/api/groups?q=%00", "/api/search?q=a%00", "/api/log?target=%00"):
+            assert (await c.get(url)).status == 400, url
+        for url, d in ((f"{me}/item", {"item": [], "delta": 1}), ("/api/economy", {"shop_off": [[]]})):
+            assert (await c.post(url, json=d, headers=hdr)).status == 400, url
+        assert (await db.get_user(OTHER)).dollars == was and (await db.get_log(0))[1] == n
+        r = await c.post(f"{me}/balance", json={"currency": "dollars", "delta": 5, "reason": "👨‍👩‍👧 \\u0041", "notify": False}, headers=hdr)
+        assert r.status == 200 and (await _last_log())["details"] == "+5 dollars · 👨‍👩‍👧 \\u0041"
+        await _set(OTHER, dollars=was)
+    run(s)
+
+
+def test_balance_stays_within_the_column():
+    async def s(c):
+        hdr, url = {"X-CSRF": await login(c, OWNER)}, f"/api/users/{OTHER}/balance"
+        await _set(OTHER, dollars=2_000_000_000)
+        r = await c.post(url, json={"currency": "dollars", "delta": 10 ** 9, "notify": False}, headers=hdr)
+        assert r.status == 400 and "katta" in (await r.json())["error"] and (await db.get_user(OTHER)).dollars == 2_000_000_000
+        await _set(OTHER, dollars=0)
+    run(s)
+
+
 def test_bot_admin_commands_are_logged():
     async def s(c):
         said = []

@@ -1738,9 +1738,10 @@ async def user_games(uid: int, page: int, size: int = 20) -> tuple[list[dict], i
 
 
 async def change_balance(uid: int, currency: str, delta: int) -> int | None:
-    """Atomar. Balans manfiyga tushadigan ayirish rad etiladi; qo'shish qarzdorga ham ishlaydi. Yangi qiymat yoki None."""
+    """Atomar. Balans manfiyga tushadigan ayirish rad etiladi; qo'shish qarzdorga ham ishlaydi (ustun sig'imigacha).
+    Yangi qiymat yoki None."""
     col = {"dollars": User.dollars, "diamonds": User.diamonds}[currency]
-    enough = [col + delta >= 0] if delta < 0 else []
+    enough = [col + delta >= 0] if delta < 0 else [col <= 2 ** 31 - 1 - delta]
     async with Session.begin() as s:
         r = await s.execute(update(User).where(User.telegram_id == uid, *enough).values({currency: col + delta}))
         if r.rowcount != 1:

@@ -31,7 +31,8 @@ async def seed():
     await db.change_balance(8_290_001, "diamonds", 77)
     await db.group_settings(-82001, "Guruh 🎭")
     async with db.Session.begin() as s:
-        s.add(db.GameRow(chat_id=-82001, status="finished", state={"a": [1, "o'"]}, winner="town", finished_at=db.now()))
+        # ismda qator ajratgich (U+2028, U+0085) bo'lishi mumkin: fayl faqat \n bo'yicha bo'linadi
+        s.add(db.GameRow(chat_id=-82001, status="finished", state={"a": [1, "o'", "Ali\u2028Vali\x85"]}, winner="town", finished_at=db.now()))
 
 
 def test_dump_and_restore_into_empty_db(tmp_path):
@@ -53,7 +54,7 @@ def test_dump_and_restore_into_empty_db(tmp_path):
     r = run("-c", "import asyncio,sys,pathlib; from mafia_zone import backup; asyncio.run(backup.dump(pathlib.Path(sys.argv[1])))",
             str(again))
     assert r.returncode == 0, r.stderr
-    lines = lambda p: sorted(gzip.decompress(p.read_bytes()).decode().replace("+00:00", "").splitlines())
+    lines = lambda p: sorted(gzip.decompress(p.read_bytes()).decode().replace("+00:00", "").split("\n"))
     assert lines(again) == lines(f)
     r = run("-m", "mafia_zone.backup", str(f))  # bo'sh bo'lmagan bazaga - yo'q
     assert r.returncode != 0 and "bo'sh emas" in r.stderr

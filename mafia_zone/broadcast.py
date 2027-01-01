@@ -382,7 +382,7 @@ async def _recall(bot: Bot, b: Broadcast) -> None:
             ok = await _try(bot.delete_message, chat, mid) is True
             async with Session.begin() as s:
                 await s.execute(delete(BroadcastMsg).where(BroadcastMsg.bid == b.id, BroadcastMsg.chat_id == chat))
-                await s.execute(update(Broadcast).where(Broadcast.id == b.id).values(recalled=Broadcast.recalled + ok))
+                await s.execute(update(Broadcast).where(Broadcast.id == b.id).values(recalled=Broadcast.recalled + int(ok)))
         await _move(b.id, b.status, "recalled")
     except Exception:
         log.exception("e'lonni qaytarish %s", b.id)

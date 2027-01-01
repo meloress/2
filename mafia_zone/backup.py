@@ -49,13 +49,13 @@ async def dump(path: Path) -> dict[str, int]:
 async def restore(paths: list[Path]) -> dict[str, int]:
     """Zaxiradan tiklash. Bazada foydalanuvchi bo'lsa - rad etadi (ishlayotgan bazani ezib yubormasin)."""
     await db.init()
-    lines = gzip.decompress(b"".join(p.read_bytes() for p in paths)).decode().splitlines()
+    lines = gzip.decompress(b"".join(p.read_bytes() for p in paths)).decode().split("\n")  # splitlines ismdagi U+2028 da ham bo'ladi
     tables, count = db.Base.metadata.tables, {}
     async with db.engine.begin() as c:
         if await c.scalar(select(func.count()).select_from(db.User)):
             raise SystemExit("Baza bo'sh emas: tiklash faqat yangi, bo'sh bazaga")
         buf: dict[str, list[dict]] = {}
-        for line in lines:
+        for line in filter(str.strip, lines):
             name, row = json.loads(line)
             if name in tables:
                 cols = tables[name].c

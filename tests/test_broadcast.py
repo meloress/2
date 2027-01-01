@@ -162,6 +162,16 @@ def test_restart_marks_running_as_interrupted():
     run(s)
 
 
+def test_strange_letters_are_refused():
+    async def s(c):
+        bot = panel.BOT = Bot()
+        hdr = {"X-CSRF": await login(c, OWNER)}
+        for bad in ({"text": "a\0b"}, {"buttons": '[{"text": "a\\u0000", "url": "https://t.me/x"}]'}):
+            assert (await c.post("/api/broadcast", data=form(audience=str(USER), **bad), headers=hdr)).status == 400, bad
+        assert not bot.sent
+    run(s)
+
+
 def test_recall_within_48_hours():
     async def s(c):
         bot = panel.BOT = Bot(blocked={VIEWER})
@@ -307,7 +317,10 @@ def test_bot_broadcast_asks_first():
         assert not bot.sent and gone.said[0]
         await handlers.cb_broadcast(_press("bc:1", src))
         await idle()
-        await asyncio.sleep(0.05)
+        for _ in range(100):  # natija bazadan o'qilgach alohida keladi
+            if bot.sent[-1][0] == OWNER:
+                break
+            await asyncio.sleep(0.02)
         assert sorted(x[0] for x in bot.sent if x[1] == ("copy", OWNER, 77)) == sorted(users)
         assert bot.sent[-1][0] == OWNER and f"{len(users)}/{len(users)}" in bot.sent[-1][1]  # natija
         items, total = await broadcast.history(0)

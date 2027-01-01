@@ -157,6 +157,16 @@ def not_self(req: web.Request, uid: int) -> None:
         raise Forbidden("O'z hisobingizni o'zgartira olmaysiz: buni bosh admin qiladi")
 
 
+_BAD_CHARS = re.compile(r"\\u0000|[\ud800-\udfff]")
+
+
+def storable(v):
+    """NUL va yarim surrogatni baza yozmaydi: pul o'zgarib, jurnal yozuvi yiqilib qolmasin - so'rov boshidayoq rad etiladi."""
+    if _BAD_CHARS.search(json.dumps(v, ensure_ascii=False)):
+        raise Bad("Matnda noto'g'ri belgi bor")
+    return v
+
+
 async def body(req: web.Request) -> dict:
     try:
         data = await req.json()
@@ -164,7 +174,7 @@ async def body(req: web.Request) -> dict:
         raise Bad("Noto'g'ri so'rov")
     if not isinstance(data, dict):
         raise Bad("Noto'g'ri so'rov")
-    return data
+    return storable(data)
 
 
 def as_int(v, lo: int, hi: int, name: str) -> int:
@@ -312,6 +322,7 @@ async def auth(req: web.Request, handler):
             return web.json_response({"error": "Ruxsat etilmagan manba"}, status=403)
         if not hmac.compare_digest(req.headers.get("X-CSRF", ""), csrf_for(tok[1])):
             return web.json_response({"error": "Sessiya eskirgan. Sahifani yangilang."}, status=403)
+    storable(req.query_string)
     req["uid"], req["nonce"], (req["role"], req["perms"]) = tok[0], tok[1], access
     return await handler(req)
 
@@ -538,7 +549,7 @@ async def api_balance(req: web.Request) -> web.Response:
     await need_user(uid)
     new = await db.change_balance(uid, cur, delta)
     if new is None:
-        raise Bad("Balans yetmaydi: ayirgandan keyin manfiy bo'lib qoladi")
+        raise Bad("Balans yetmaydi: ayirgandan keyin manfiy bo'lib qoladi" if delta < 0 else "Balans juda katta bo'lib ketadi")
     sign = "💵" if cur == "dollars" else "💎"
     await audit(req, "balance", uid, f"{delta:+d} {cur}" + (f" · {reason}" if reason else ""))
     if d.get("notify", True):
@@ -553,7 +564,7 @@ async def api_item(req: web.Request) -> web.Response:
     not_self(req, uid)
     d = await body(req)
     item = d.get("item")
-    if item not in texts.ITEMS:
+    if not isinstance(item, str) or item not in texts.ITEMS:
         raise Bad("Bunday buyum yo'q")
     delta = as_int(d.get("delta"), -1000, 1000, "Miqdor")
     await need_user(uid)
@@ -980,7 +991,7 @@ async def api_economy_save(req: web.Request) -> web.Response:
                 raise Bad("Olmos narxlari noto'g'ri")
             new[key] = {**old[key], **{k: as_int(v, 1, 1000, name(k)) for k, v in d[key].items()}}
     if "shop_off" in d:
-        if not isinstance(d["shop_off"], list) or set(d["shop_off"]) - set(config.SHOP):
+        if not isinstance(d["shop_off"], list) or any(not isinstance(x, str) or x not in config.SHOP for x in d["shop_off"]):
             raise Bad("Do'kon holati noto'g'ri")
         new["shop_off"] = sorted(set(d["shop_off"]))
     if not new:
@@ -1287,7 +1298,7 @@ async def api_broadcast_send(req: web.Request) -> web.Response:
     try:
         if val("audience") not in broadcast.AUDIENCES and not re.fullmatch(r"-?\d{1,15}", val("audience")):
             raise broadcast.Refused("Kimga yuborishni tanlang")
-        text, buttons = broadcast.validate(val("text"), photo is not None, raw)
+        text, buttons = broadcast.validate(storable(val("text")), photo is not None, storable(raw))
         if val("test") == "1":
             await broadcast.test(BOT, req["uid"], text, buttons, photo)
             return ok({"test": True})
