@@ -73,7 +73,7 @@ async def seed() -> None:
             n = min(int(R.paretovariate(1.1) * 2), 240) if R.random() < .8 else 0
             s.add(db.User(telegram_id=u, full_name=ODD.get(u) or f"{pick(FIRST)} {pick(LAST)}".strip(), username=pick([None, f"user_{u}", f"user_{u}"]),
                           dollars=R.randint(-400, 9000), diamonds=pick([0, 0, 1, 3, 9, 40]), games=n, wins=int(n * R.uniform(.2, .6)),
-                          banned=u > 1020 and R.random() < .03, created_at=ago(85), last_seen=ago(40), pro_tier=R.randint(1, 3),
+                          banned=u > 1020 and R.random() < .03, created_at=(at := ago(85)), last_seen=at + (t - at) * R.random() ** .3, pro_tier=R.randint(1, 3),
                           pro_until=t + timedelta(days=R.randint(1, 20)) if R.random() < .1 else None))
         for i, c in enumerate(CHATS):
             s.add(db.Group(chat_id=c, title="Admiral Mafia" if not i else f"{pick(FIRST)} guruhi {i}", username="", invite="", settings={}, created_at=ago(85),
