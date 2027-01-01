@@ -3,9 +3,11 @@ import os
 import re
 import tempfile
 import time
+from pathlib import Path
 
 # Testlar hech qachon haqiqiy mafia.db ga tegmasin
-os.environ["DATABASE_URL"] = "sqlite+aiosqlite:///" + os.path.join(tempfile.mkdtemp(), "test.db")
+TEST_DB = Path(tempfile.mkdtemp(), "test.db")
+os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{TEST_DB}"
 
 import pytest  # noqa: E402
 from sqlalchemy import event  # noqa: E402
@@ -44,6 +46,13 @@ def run(main, **kw):
 
 
 asyncio.run = run
+
+
+@pytest.fixture(autouse=True, scope="module")
+def empty_database():
+    """Har test fayli bo'sh bazadan boshlaydi: fayllar bir-birining odamlari, guruhlari va cheklariga aralashmaydi.
+    Jadvallar emas, shu yerda yaratilgan faylning o'zi o'chiriladi: .env dagi haqiqiy bazaga yo'l yo'q."""
+    TEST_DB.unlink(missing_ok=True)
 
 
 @pytest.fixture(autouse=True)
