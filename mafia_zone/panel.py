@@ -230,8 +230,7 @@ async def audit(req: web.Request, action: str, target="", details: str = "") -> 
 
 
 # ---------- middleware ----------
-CSP = ("default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; "
-       "font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; "
+CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; "
        "frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'")
 
 
@@ -256,8 +255,7 @@ async def security(req: web.Request, handler):
 # sovg'a sahifasida cookie/sessiya yo'q (faqat initData) - web.telegram.org ichida ochilishi mumkin
 # blob: - three.js GLB ichidagi teksturalarni blob URL orqali fetch qiladi
 GIFT_CSP = (CSP.replace("frame-ancestors 'none'", "frame-ancestors https://web.telegram.org")
-            .replace("connect-src 'self'", "connect-src 'self' blob:")
-            .replace("font-src https://fonts.gstatic.com", "font-src 'self'"))
+            .replace("connect-src 'self'", "connect-src 'self' blob:"))
 
 
 def _harden(req: web.Request, resp) -> None:
@@ -273,6 +271,8 @@ def _harden(req: web.Request, resp) -> None:
         h["Strict-Transport-Security"] = "max-age=31536000"
     if req.path.startswith("/api/") or req.path in ("/", "/auth", "/gift"):
         h["Cache-Control"] = "no-store"
+    elif req.path.startswith(("/static/app.", "/static/panel/")) and req.path.endswith((".js", ".css")):
+        h["Cache-Control"] = "no-cache"  # modullar manzilida ?v= yo'q: o'zgarmagan bo'lsa 304
 
 
 _roles_cache: dict[int, tuple[float, tuple[str, frozenset] | None]] = {}
