@@ -14,17 +14,14 @@ import re
 import secrets
 import time
 from datetime import datetime, timedelta, timezone
-from html.parser import HTMLParser
 from pathlib import Path
 
 from aiohttp import web
 from aiogram import Bot
-from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
-from aiogram.types import (BufferedInputFile, InlineKeyboardButton as Btn, InlineKeyboardMarkup as Kb,
-                           MenuButtonDefault, MenuButtonWebApp, WebAppInfo)
+from aiogram.types import MenuButtonDefault, MenuButtonWebApp, WebAppInfo
 from urllib.parse import parse_qsl
 
-from . import config, crocodile, db, panel_stats, pro, runner, texts
+from . import broadcast, config, crocodile, db, panel_stats, pro, runner, texts
 from .engine.game import CONFIRM, DAY, NIGHT, VOTING
 from .engine.roles import MAFIA, NEUTRAL, ROLES, TOWN
 
@@ -33,7 +30,7 @@ STATIC = Path(__file__).resolve().parent / "panel_static"
 COOKIE = "mz_session"
 SESSION_TTL = 12 * 3600
 LOGIN_TTL = 5 * 60
-TZ = timezone(timedelta(hours=5))  # Toshkent
+TZ = db.TZ  # Toshkent
 # Ruxsat kalitlari: bloklash | o'yin rollari va to'xtatish | guruh sozlamalari | balans, buyum, Pro | xabarlar | cheklar va
 # tushum | do'kon narxlari. Bosh admin (ADMIN_IDS) da hammasi + "owner": adminlar, kartalar, so'zlar, zaxira va b.
 PERMS = ("ban", "games", "groups", "balance", "messages", "payments", "shop")
@@ -1141,136 +1138,19 @@ async def api_log(req: web.Request) -> web.Response:
     return paged(items, total, page, **await db.log_filters())
 
 
-# ---------- e'lonlar ----------
-ALLOWED_TAGS = {"b", "strong", "i", "em", "u", "ins", "s", "strike", "del", "a", "code", "pre", "blockquote",
-                "tg-spoiler"}
-URL_RE = re.compile(r"^(https?://|tg://)[^\s<>\"']{1,500}$", re.I)
-
-
-class _Check(HTMLParser):
-    def __init__(self):
-        super().__init__(convert_charrefs=True)
-        self.stack, self.length, self.error = [], 0, ""
-
-    def handle_starttag(self, tag, attrs):
-        if tag not in ALLOWED_TAGS:
-            self.error = self.error or f"<{tag}> tegi ruxsat etilmagan"
-        a = dict(attrs)
-        if tag == "a" and not URL_RE.match(a.get("href") or ""):
-            self.error = self.error or "Havola http://, https:// yoki tg:// bilan boshlansin"
-        self.stack.append(tag)
-
-    def handle_startendtag(self, tag, attrs):
-        self.error = self.error or f"<{tag}/> ruxsat etilmagan"
-
-    def handle_endtag(self, tag):
-        if not self.stack or self.stack.pop() != tag:
-            self.error = self.error or f"</{tag}> yopilishi noto'g'ri"
-
-    def handle_data(self, data):
-        self.length += len(data)
-
-
-_TAG = "|".join(sorted(ALLOWED_TAGS, key=len, reverse=True))
-
-
-def normalize_html(text: str) -> str:
-    """Teg yoki HTML-entity bo'lmagan & va < ni ekranlaydi (Telegram ularni rad etadi)."""
-    text = re.sub(r"&(?!(#\d+|#x[0-9a-fA-F]+|[a-zA-Z]+);)", "&amp;", text)
-    return re.sub(rf"<(?!/?({_TAG})(\s[^<>]*)?>)", "&lt;", text)
-
-
-def check_html(text: str) -> tuple[str, int]:
-    """(xato, ko'rinadigan matn uzunligi). Telegram HTML qoidalari."""
-    p = _Check()
-    try:
-        p.feed(text)
-        p.close()
-    except Exception:
-        return "Matnni tekshirib bo'lmadi", 0
-    if not p.error and p.stack:
-        p.error = f"<{p.stack[-1]}> yopilmagan"
-    return p.error, p.length
-
-
-BROADCAST: dict = {"id": None, "cancel": False}  # bir vaqtda bitta e'lon
-AUDIENCES = ("users", "active", "groups")
-
-
-async def audience_ids(audience: str) -> list[int]:
-    if audience == "groups":
-        return await db.group_ids()
-    if audience == "active":
-        return await db.active_user_ids(7)
-    return await db.all_user_ids()
-
-
-def b_row(b: db.Broadcast) -> dict:
-    return {"id": b.id, "audience": b.audience, "text": b.text, "photo": b.photo, "total": b.total, "sent": b.sent,
-            "blocked": b.blocked, "failed": b.failed, "status": b.status, "created_at": iso(b.created_at),
-            "finished_at": iso(b.finished_at), "buttons": b.buttons or []}
-
-
-async def api_broadcast_info(req: web.Request) -> web.Response:
-    return ok({"counts": {"users": await db.count_users(), "active": await db.count_active(7),
-                          "groups": len(await db.group_ids())},
-               "history": [b_row(b) for b in await db.broadcasts()], "running": BROADCAST["id"]})
-
-
-def _kb(buttons: list) -> Kb | None:
-    return Kb(inline_keyboard=[[Btn(text=b["text"], url=b["url"])] for b in buttons]) if buttons else None
-
-
-async def _deliver(chat: int, text: str, kb, photo: bytes | None, file_id: list) -> str:
-    """'sent' / 'blocked' / 'failed'. file_id: rasm bir marta yuklanadi, keyin qayta ishlatiladi."""
-    for _ in range(3):
-        await runner.pace()
-        try:
-            if photo is not None:
-                m = await BOT.send_photo(chat, file_id[0] if file_id else BufferedInputFile(photo, "photo.jpg"),
-                                         caption=text or None, reply_markup=kb)
-                if not file_id and m.photo:
-                    file_id.append(m.photo[-1].file_id)
-            else:
-                await BOT.send_message(chat, text, reply_markup=kb, disable_web_page_preview=True)
-            return "sent"
-        except TelegramRetryAfter as e:
-            await asyncio.sleep(e.retry_after + 1)
-        except TelegramForbiddenError:
-            return "blocked"
-        except TelegramBadRequest as e:
-            log.info("broadcast %s: %s", chat, e)
-            return "failed"
-        except Exception:
-            log.exception("broadcast %s", chat)
-            return "failed"
-    return "failed"
-
-
-async def _run_broadcast(bid: int, ids: list[int], text: str, kb, photo: bytes | None) -> None:
-    n = {"sent": 0, "blocked": 0, "failed": 0}
-    file_id: list = []
-    status = "done"
-    try:
-        for i, chat in enumerate(ids):
-            if BROADCAST["cancel"]:
-                status = "cancelled"
-                break
-            n[await _deliver(chat, text, kb, photo, file_id)] += 1
-            if i % 20 == 19:
-                await db.update_broadcast(bid, **n)
-    except Exception:
-        log.exception("broadcast %s", bid)
-        status = "interrupted"
-    finally:
-        await db.update_broadcast(bid, **n, status=status, finished_at=db.now())
-        BROADCAST.update(id=None, cancel=False)
-
-
+# ---------- e'lonlar va xabarlar (broadcast.py) ----------
 MAX_PHOTO = 10 * 1024 * 1024
 
 
+async def api_broadcast_info(req: web.Request) -> web.Response:
+    page = page_arg(req)
+    items, total = await broadcast.history(page)
+    return paged(await broadcast.view(items), total, page, running=broadcast.RUNNING["id"], job=broadcast.RUNNING["job"],
+                 counts={"users": await db.count_users(), "active": await db.count_active(7), "groups": len(await db.group_ids())})
+
+
 async def api_broadcast_send(req: web.Request) -> web.Response:
+    """audience - users / active / groups yoki bitta chat id; test=1 - faqat o'zimga; send_at - belgilangan vaqt (Toshkent)."""
     need(req, "messages")
     if not BOT:
         raise Bad("Bot ishlamayapti")
@@ -1278,72 +1158,46 @@ async def api_broadcast_send(req: web.Request) -> web.Response:
         form = await req.post()
     except (ValueError, web.HTTPRequestEntityTooLarge):
         raise Bad(f"Fayl juda katta (ko'pi {MAX_PHOTO // 1024 // 1024} MB)")
-    audience = form.get("audience")
-    if audience not in AUDIENCES:
-        raise Bad("Kimga yuborishni tanlang")
-    text = form.get("text") if isinstance(form.get("text"), str) else ""
-    text = text.strip()
-    if len(text) > 12000:
-        raise Bad("Matn juda uzun")
+    val = lambda k: form.get(k) if isinstance(form.get(k), str) else ""
     photo_f = form.get("photo")
     photo = None
     if photo_f is not None and not isinstance(photo_f, str):
         if (photo_f.content_type or "") not in ("image/jpeg", "image/png", "image/webp"):
             raise Bad("Rasm JPG, PNG yoki WEBP bo'lsin")
-        photo = photo_f.file.read(MAX_PHOTO + 1)
-        if len(photo) > MAX_PHOTO:
+        photo = photo_f.file.read(MAX_PHOTO + 1) or None
+        if photo and len(photo) > MAX_PHOTO:
             raise Bad("Rasm 10 MB dan katta")
-        if not photo:
-            photo = None
-    if not text and photo is None:
-        raise Bad("Matn yozing yoki rasm qo'shing")
-    text = normalize_html(text)
-    err, length = check_html(text)
-    if err:
-        raise Bad(err)
-    limit = 1024 if photo is not None else 4096
-    if length > limit:
-        raise Bad(f"Matn {limit} belgidan oshmasin" + (" (rasm izohi)" if photo is not None else ""))
     try:
-        raw = json.loads(form.get("buttons") or "[]")
-    except (json.JSONDecodeError, TypeError):
+        raw = json.loads(val("buttons") or "[]")
+    except json.JSONDecodeError:
         raise Bad("Tugmalar noto'g'ri")
-    if not isinstance(raw, list) or len(raw) > 6:
-        raise Bad("Ko'pi bilan 6 ta tugma")
-    buttons = []
-    for b in raw:
-        if not isinstance(b, dict):
-            raise Bad("Tugmalar noto'g'ri")
-        t = as_str(b.get("text"), 64, "Tugma matni", required=True)
-        u = as_str(b.get("url"), 512, "Tugma havolasi", required=True)
-        if not URL_RE.match(u):
-            raise Bad(f"«{t}» havolasi https:// yoki tg:// bilan boshlansin")
-        buttons.append({"text": t, "url": u})
-    kb = _kb(buttons)
-    if form.get("test") == "1":
-        res = await _deliver(req["uid"], text, kb, photo, [])
-        if res != "sent":
-            raise Bad("Sinov yuborilmadi: botni bloklamaganingizni tekshiring yoki matnni tekshiring")
-        return ok({"test": True})
-    if BROADCAST["id"]:
-        raise Bad("Boshqa e'lon hali yuborilmoqda")
-    ids = [i for i in await audience_ids(audience) if i < runner.FAKE_BASE]
-    if not ids:
-        raise Bad("Bu auditoriyada hech kim yo'q")
-    bid = await db.create_broadcast(req["uid"], audience, text, buttons, photo is not None, len(ids))
-    BROADCAST.update(id=bid, cancel=False)
-    runner.spawn(_run_broadcast(bid, ids, text, kb, photo))
-    await audit(req, "broadcast", bid, f"{audience}: {len(ids)} ta")
-    return ok({"id": bid, "total": len(ids)})
+    try:
+        if val("audience") not in broadcast.AUDIENCES and not re.fullmatch(r"-?\d{1,15}", val("audience")):
+            raise broadcast.Refused("Kimga yuborishni tanlang")
+        text, buttons = broadcast.validate(val("text"), photo is not None, raw)
+        if val("test") == "1":
+            await broadcast.test(BOT, req["uid"], text, buttons, photo)
+            return ok({"test": True})
+        b = await broadcast.launch(BOT, req["uid"], val("audience"), text, buttons, photo, send_at=broadcast.when(val("send_at")))
+    except broadcast.Refused as e:
+        raise Bad(str(e))
+    return ok({"id": b.id, "total": b.total})
 
 
-async def api_broadcast_cancel(req: web.Request) -> web.Response:
+async def api_broadcast_act(req: web.Request) -> web.Response:
+    """cancel - to'xtatish (yoki belgilangan vaqtni bekor qilish), resume - uzilganini davom ettirish, recall - hammadan o'chirish."""
     need(req, "messages")
-    bid = path_int(req, "bid")
-    if BROADCAST["id"] != bid:
-        raise Bad("Bu e'lon yuborilmayapti")
-    BROADCAST["cancel"] = True
-    await audit(req, "broadcast_cancel", bid)
+    bid, act = path_int(req, "bid", INT4), req.path.rsplit("/", 1)[1]
+    try:
+        if act == "cancel":
+            await broadcast.cancel(bid)
+        elif not BOT:
+            raise Bad("Bot ishlamayapti")
+        else:
+            await {"resume": broadcast.resume, "recall": broadcast.recall}[act](BOT, bid)
+    except broadcast.Refused as e:
+        raise Bad(str(e))
+    await audit(req, f"broadcast_{act}", bid)
     return ok()
 
 
@@ -1486,14 +1340,16 @@ def make_app() -> web.Application:
     r.add_get("/api/log", api_log)
     r.add_get("/api/broadcast", api_broadcast_info)
     r.add_post("/api/broadcast", api_broadcast_send)
-    r.add_post("/api/broadcast/{bid}/cancel", api_broadcast_cancel)
+    for act in ("cancel", "resume", "recall"):
+        r.add_post(f"/api/broadcast/{{bid}}/{act}", api_broadcast_act)
     return app
 
 
 async def tick(bot: Bot | None) -> None:
-    """Har daqiqa: muddati tugagan banlar ochiladi."""
+    """Har daqiqa: muddati tugagan banlar ochiladi, vaqti kelgan e'lonlar ketadi."""
     for uid in await db.unban_expired():
         await db.log_action(0, "unban", uid, "muddati tugadi")
+    await broadcast.tick(bot)
 
 
 async def loop(bot: Bot) -> None:
@@ -1509,7 +1365,7 @@ async def start(bot: Bot) -> web.AppRunner | None:
     """Bot bilan birga ishga tushadi. Port band bo'lsa bot baribir ishlayveradi."""
     global BOT
     BOT = bot
-    await db.interrupt_broadcasts()
+    await broadcast.restore()
     app_runner = web.AppRunner(make_app(), access_log=None)
     await app_runner.setup()
     try:

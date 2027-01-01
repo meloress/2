@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from aiohttp import FormData
 from aiohttp.test_utils import TestClient, TestServer
 
-from mafia_zone import config, db, handlers, panel, runner
+from mafia_zone import broadcast, config, db, handlers, panel, runner
 
 runner.GLOBAL_INTERVAL = 0
 OWNER, MOD, VIEWER, USER, OTHER = 8_100_001, 8_100_002, 8_100_003, 8_100_004, 8_100_005
@@ -24,7 +24,10 @@ class FakeBot:
 
     async def send_photo(self, chat_id, photo, caption=None, **kw):
         self.sent.append((chat_id, caption, "photo"))
-        return SimpleNamespace(photo=[SimpleNamespace(file_id="ph")])
+        return SimpleNamespace(message_id=1, photo=[SimpleNamespace(file_id="ph")])
+
+    async def delete_message(self, chat_id, message_id):
+        return True
 
     async def get_chat_member(self, chat_id, uid):
         return SimpleNamespace(status="administrator", can_delete_messages=True, can_restrict_members=True,
@@ -286,10 +289,10 @@ def test_broadcast_validation_and_test_send():
         bid = (await r.json())["id"]
         for _ in range(100):
             await asyncio.sleep(0.02)
-            if panel.BROADCAST["id"] is None:
+            if broadcast.RUNNING["id"] is None:
                 break
         info = await (await c.get("/api/broadcast")).json()
-        row = next(b for b in info["history"] if b["id"] == bid)
+        row = next(b for b in info["items"] if b["id"] == bid)
         assert row["status"] == "done" and row["sent"] == row["total"] == len(panel.BOT.sent) - n
         csrf_v = None
         c.session.cookie_jar.clear()

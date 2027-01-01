@@ -13,7 +13,7 @@ from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
 from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.types import CallbackQuery, ChatMemberUpdated, CopyTextButton, ErrorEvent, FSInputFile, LabeledPrice, PreCheckoutQuery, InlineKeyboardButton as Btn, InlineKeyboardMarkup as Kb, InlineQuery, InlineQueryResultArticle, InlineQueryResultPhoto, InputTextMessageContent, Message, WebAppInfo
 
-from . import config, crocodile, db, moderation, pro, runner, texts, vidjet
+from . import broadcast, config, crocodile, db, moderation, pro, runner, texts, vidjet
 from .engine.game import CONFIRM, DAY, FINISHED, NIGHT, VOTING
 from .engine.roles import MAFIA, NEUTRAL, ROLES, TOWN
 from .engine.setup import CORE
@@ -1963,21 +1963,50 @@ async def cmd_stats(msg: Message):
 
 @router.message(Command("broadcast"), PRIVATE, OWNER)
 async def cmd_broadcast(msg: Message, bot: Bot, command: CommandObject):
+    """Bot egasi: avval ko'rinishi faqat o'ziga va savol; hammaga «✅ Yuborish» bosilgandan keyin (cb_broadcast)."""
     src = msg.reply_to_message
     if not src and not command.args:
         return await msg.answer("Xabarga reply qilib /broadcast yozing yoki: /broadcast matn")
-    ids = await db.all_user_ids()
-    await msg.answer(f"📣 {len(ids)} ta foydalanuvchiga yuborilmoqda...")
+    if src:
+        shown, mid = await _call(bot.copy_message, msg.chat.id, src.chat.id, src.message_id), src.message_id
+    else:
+        try:
+            text, _ = broadcast.validate(command.args, False, [])
+        except broadcast.Refused as e:
+            return await msg.answer(f"❌ {escape(str(e))}")
+        shown = await send(bot, msg.chat.id, text)
+        mid = getattr(shown, "message_id", None)
+    if not shown:
+        return await msg.answer("❌ Telegram bu xabarni qabul qilmadi")
+    n = len(await broadcast.audience_ids("users"))
+    await send(bot, msg.chat.id, f"☝️ Xabar shunday ko'rinadi. <b>{n}</b> ta foydalanuvchiga yuborilsinmi?",
+               Kb(inline_keyboard=[[Btn(text="✅ Yuborish", callback_data="bc:1"), Btn(text="❌ Bekor qilish", callback_data="bc:0")]]),
+               reply_to=mid)
 
-    async def run():
-        ok = 0
-        for uid in ids:
-            res = await (_call(bot.copy_message, uid, src.chat.id, src.message_id) if src
-                         else send(bot, uid, command.args))
-            ok += res is not None
-        await send(bot, msg.chat.id, f"✅ Yuborildi: {ok}/{len(ids)}")
 
-    spawn(run())
+@router.callback_query(F.data.startswith("bc:"), OWNER)
+async def cb_broadcast(cq: CallbackQuery):
+    """/broadcast tasdig'i: yuboriladigan xabar - savol reply qilgan xabarning o'zi (xotirada hech narsa turmaydi)."""
+    if cq.data == "bc:0":
+        await _call(cq.message.edit_text, "❌ Bekor qilindi")
+        return await cq.answer()
+    src = getattr(cq.message, "reply_to_message", None)
+    if not src:
+        return await alert(cq, "Xabar topilmadi: /broadcast ni qayta yozing")
+    try:
+        b = await broadcast.launch(cq.bot, cq.from_user.id, "users", src.html_text, [], media=f"copy:{src.chat.id}:{src.message_id}")
+    except broadcast.Refused as e:
+        return await alert(cq, str(e))
+    task = broadcast.RUNNING["task"]
+    await _call(cq.message.edit_text, f"📣 {b.total} ta foydalanuvchiga yuborilmoqda...")
+    await cq.answer()
+
+    async def told():
+        await asyncio.wait([task])
+        b2 = await broadcast.get(b.id)
+        await send(cq.bot, cq.from_user.id, f"✅ Yuborildi: {b2.sent}/{b2.total}")
+
+    spawn(told())
 
 
 @router.message(Command("backup"), PRIVATE, OWNER)

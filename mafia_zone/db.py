@@ -853,6 +853,7 @@ async def all_user_ids() -> list[int]:
 
 
 TASHKENT = timedelta(hours=5)
+TZ = timezone(TASHKENT)
 
 
 # ---------- 🎁 Yangi yil qutisi ----------
@@ -1855,31 +1856,6 @@ async def group_exists(chat_id: int) -> bool:
 
 
 # ---------- e'lonlar ----------
-async def create_broadcast(admin_id: int, audience: str, text_: str, buttons: list, photo: bool, total: int) -> int:
-    async with Session.begin() as s:
-        b = Broadcast(admin_id=admin_id, audience=audience, text=text_, buttons=buttons, photo=photo, total=total)
-        s.add(b)
-        await s.flush()
-        return b.id
-
-
-async def update_broadcast(bid: int, **values) -> None:
-    async with Session.begin() as s:
-        await s.execute(update(Broadcast).where(Broadcast.id == bid).values(**values))
-
-
-async def broadcasts(limit: int = 20) -> list[Broadcast]:
-    async with Session() as s:
-        return list((await s.scalars(select(Broadcast).order_by(Broadcast.id.desc()).limit(limit))).all())
-
-
-async def interrupt_broadcasts() -> None:
-    """Bot qayta ishga tushganda yarim qolgan e'lonlar."""
-    async with Session.begin() as s:
-        await s.execute(update(Broadcast).where(Broadcast.status == "running")
-                        .values(status="interrupted", finished_at=now()))
-
-
 # ---------- 🐊 Krokodil ----------
 def croc_since(period: str, t: datetime | None = None) -> datetime | None:
     """Davr boshi (Toshkent vaqti): d - bugun, w - shu hafta (dushanbadan), m - shu oy; boshqasi - None (hamma vaqt)."""

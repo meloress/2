@@ -57,6 +57,8 @@ RULES = {
     ("GET", "/api/broadcast"): None,
     ("POST", "/api/broadcast"): "messages",
     ("POST", "/api/broadcast/{bid}/cancel"): "messages",
+    ("POST", "/api/broadcast/{bid}/resume"): "messages",
+    ("POST", "/api/broadcast/{bid}/recall"): "messages",
 }
 PUBLIC = {("GET", "/api/public"), ("POST", "/api/tg-auth"), ("POST", "/api/gift")}
 ALLOW = {"manager": {"ban", "games", "groups", "balance", "messages", "payments", "shop"},

@@ -1,14 +1,14 @@
 """Panel uchun faqat o'qiydigan so'rovlar: umumiy qidiruv, shubhali o'tkazmalar.
 Pul va holatni o'zgartiradigan hamma narsa db.py da qoladi."""
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 
 from sqlalchemy import case, func, literal, select, union_all
 
 from . import db
 from .db import CardOrder, Group, Payment, Session, Transfer, User
 
-TZ = timezone(db.TASHKENT)
+TZ = db.TZ
 
 
 def today() -> datetime:
