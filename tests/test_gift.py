@@ -289,13 +289,12 @@ def test_year_stats():
                             .values(created_at=datetime(2026, 11, 11, 20, tzinfo=timezone.utc)))  # Toshkentda 12-noyabr
         await db.make_couple(me, mate)
 
-        async def game(players, when=None):
+        async def game(players, when=datetime(2026, 12, 20, tzinfo=timezone.utc)):  # test qaysi yilda ishlashidan qat'i nazar
             st = {"players": [{"uid": u, "days": 2} for u, *_ in players]}
             gid = await db.create_game(chat, st)
             await db.finish_game(gid, chat, "finished", "town", players)
-            if when:
-                async with db.Session.begin() as s:
-                    await s.execute(update(db.GameRow).where(db.GameRow.id == gid).values(finished_at=when))
+            async with db.Session.begin() as s:
+                await s.execute(update(db.GameRow).where(db.GameRow.id == gid).values(finished_at=when))
         await game([(me, "don", "mafia", True, True), (mate, "tinch", "town", False, False)])
         await game([(me, "don", "mafia", False, False), (mate, "tinch", "town", True, True), (other, "doktor", "town", True, True)])
         await game([(me, "tinch", "town", False, False), (mate, "don", "mafia", True, True)])
