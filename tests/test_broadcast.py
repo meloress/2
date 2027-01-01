@@ -97,6 +97,7 @@ def test_schedule():
         ids = [(await (await c.post("/api/broadcast", data=form(send_at=at(hours=2), text=t), headers=hdr)).json())["id"] for t in "ab"]
         a, b = ids
         assert not bot.sent and (await row(a)).status == "scheduled"
+        assert abs(db._aware((await row(a)).send_at) - db.now() - timedelta(hours=2)) < timedelta(minutes=2)  # Toshkent -> UTC
         await broadcast.tick(bot)
         assert not bot.sent  # vaqti kelmagan
         await change(a, send_at=db.now() - timedelta(minutes=5))

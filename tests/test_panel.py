@@ -36,6 +36,9 @@ class FakeBot:
     async def get_chat_member_count(self, chat_id):
         return 123
 
+    async def get_chat_administrators(self, chat_id):
+        return []
+
     async def leave_chat(self, chat_id):
         return True
 

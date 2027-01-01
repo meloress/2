@@ -5,7 +5,7 @@ Har bir urinish broadcast_msgs da qator bo'lib qoladi: bot qayta ishga tushsa ha
 import asyncio
 import logging
 import re
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from html import unescape
 from html.parser import HTMLParser
 
@@ -127,7 +127,7 @@ def when(value: str) -> datetime | None:
         raise Refused("Bu vaqt o'tib ketgan")
     if t > db.now() + AHEAD:
         raise Refused(f"Vaqt ko'pi bilan {AHEAD.days} kun oldinga belgilanadi")
-    return t
+    return t.astimezone(timezone.utc)  # SQLite vaqt mintaqasini saqlamaydi: bazaga doim UTC
 
 
 # ---------- baza ----------

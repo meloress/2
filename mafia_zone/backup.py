@@ -92,6 +92,17 @@ async def send_backup(bot: Bot, uids) -> bool:
     return ok
 
 
+async def now(bot: Bot, uid: int) -> None:
+    """Hozir, faqat so'ragan egaga (/backup yoki panel). Yetmasa - ogohlantirish."""
+    try:
+        ok = await send_backup(bot, [uid])
+    except Exception:
+        log.exception("zaxira")
+        ok = False
+    if not ok:
+        await send(bot, uid, texts.BACKUP_FAIL)
+
+
 async def backup_loop(bot: Bot) -> None:
     """Har kuni BACKUP_HOUR (Toshkent) dan keyin bir marta; bo'lmasa 10 daqiqada qayta, egasiga kuniga bitta ogohlantirish."""
     warned = None

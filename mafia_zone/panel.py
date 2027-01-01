@@ -21,9 +21,10 @@ from aiogram import Bot
 from aiogram.types import MenuButtonDefault, MenuButtonWebApp, WebAppInfo
 from urllib.parse import parse_qsl
 
-from . import broadcast, config, crocodile, db, panel_stats, pro, runner, texts
+from . import backup, broadcast, config, crocodile, db, moderation, panel_stats, pro, runner, texts
 from .engine.game import CONFIRM, DAY, NIGHT, VOTING
-from .engine.roles import MAFIA, NEUTRAL, ROLES, TOWN
+from .engine.roles import MAFIA, ROLES, TOWN
+from .engine.setup import CORE
 
 log = logging.getLogger(__name__)
 STATIC = Path(__file__).resolve().parent / "panel_static"
@@ -193,7 +194,7 @@ def day_arg(req: web.Request, key: str) -> datetime | None:
     """?from=2027-01-01 - Toshkent kuni boshi."""
     v = req.query.get(key, "")
     try:
-        return datetime.strptime(v, "%Y-%m-%d").replace(tzinfo=TZ) if v else None
+        return datetime.strptime(v, "%Y-%m-%d").replace(tzinfo=TZ).astimezone(timezone.utc) if v else None
     except ValueError:
         raise Bad("Sana noto'g'ri (masalan 2027-01-31)")
 
@@ -350,6 +351,7 @@ async def api_me(req: web.Request) -> web.Response:
         "perms": sorted(req["perms"] - {"owner"}), "csrf": csrf_for(req["nonce"]), "bot": runner.BOT_USERNAME,
         "roles": {c: {"name": r.name, "team": r.team} for c, r in ROLES.items()},
         "items": {c: {"name": n, "about": texts.ITEM_ABOUT.get(c, "")} for c, n in texts.ITEMS.items()},
+        "settings": settings_schema(),
     })
 
 
@@ -363,23 +365,34 @@ async def api_logout(req: web.Request) -> web.Response:
 PHASE = {NIGHT: "night", DAY: "day", VOTING: "voting", CONFIRM: "confirm"}
 
 
-def live_games() -> list[dict]:
+def _left(deadline: float | None) -> int | None:
+    """Fazaning qolgan soniyalari; None - hozir hisob yo'q (natija e'lon qilinyapti)."""
+    left = (deadline or 0) - time.time()
+    return round(left) if left > 0 else None
+
+
+async def live_games() -> list[dict]:
+    """Ketayotgan stollar va ro'yxatlar (kind: mafia / couple / teams) hamda Sirli so'z raundlari (croc; so'zi hech qayerda
+    ko'rsatilmaydi). seats - o'rinlar tartib bilan: 1 tirik, 0 o'lgan."""
     out = []
     for chat_id, r in list(runner.RUNNERS.items()):
-        g = r.game
-        if g:
-            alive = g.alive()
+        row = {"chat_id": chat_id, "title": r.title or str(chat_id), "kind": "couple" if r.couple else "teams" if r.teams else "mafia"}
+        if g := r.game:
             started = r.meta.get("started")
-            out.append({"chat_id": chat_id, "title": r.title or str(chat_id), "phase": PHASE.get(g.phase, g.phase),
-                        "day": g.day, "alive": len(alive), "total": len(g.players),
-                        "mafia": sum(p.team == MAFIA for p in alive),
+            out.append({**row, "phase": PHASE.get(g.phase, g.phase), "day": g.day, "alive": len(g.alive()), "total": len(g.players),
+                        "mafia": sum(p.team == MAFIA for p in g.alive()), "left": _left(r.meta.get("deadline")),
+                        "seats": [int(p.alive) for p in g.players],
                         "started": datetime.fromtimestamp(started, timezone.utc).isoformat() if started else None})
         else:
-            out.append({"chat_id": chat_id, "title": r.title or str(chat_id), "phase": "lobby", "day": 0,
-                        "alive": len(r.members), "total": len(r.members), "mafia": None, "started": None,
-                        "lobby_left": max(0, int(r.lobby_deadline - time.time()))})
+            out.append({**row, "phase": "lobby", "day": 0, "alive": len(r.members), "total": len(r.members), "mafia": None,
+                        "left": _left(r.lobby_deadline), "seats": [1] * len(r.members), "started": None})
     out.sort(key=lambda x: -x["total"])
-    return out
+    rounds = list(crocodile.ROUNDS.values())
+    titles = await db.group_titles([r.chat for r in rounds]) if rounds else {}
+    return out + [{"chat_id": r.chat, "title": titles.get(r.chat) or str(r.chat), "kind": "croc", "phase": "round", "day": 0, "alive": 0,
+                   "total": 0, "mafia": None, "left": _left(r.started + crocodile.ROUND_SEC), "seats": [],
+                   "started": datetime.fromtimestamp(r.started, timezone.utc).isoformat(),
+                   "host": {"id": r.host, "name": r.host_name or str(r.host)}} for r in rounds]
 
 
 def period_start(period: str) -> datetime | None:
@@ -405,7 +418,7 @@ async def api_dashboard(req: web.Request) -> web.Response:
     since = period_start(period)
     today = datetime.now(TZ).replace(hour=0, minute=0, second=0, microsecond=0)
     chart_from = today - timedelta(days=13)
-    d = await db.dashboard(since, chart_from)
+    d = await db.dashboard(since and since.astimezone(timezone.utc), chart_from.astimezone(timezone.utc))
     days = [(chart_from + timedelta(days=i)).date() for i in range(14)]
     games, users = {k: 0 for k in days}, {k: 0 for k in days}
     for t in d.pop("chart_games"):
@@ -416,10 +429,15 @@ async def api_dashboard(req: web.Request) -> web.Response:
     for w, n in d.pop("winners").items():
         teams[team_of(w)] += n
     entries, _ = await db.get_log(0, 6)
-    live = live_games()
-    return ok({**d, "period": period, "teams": teams, "live": live[:8], "live_count": len(live),
-               "playing": len(runner.PLAYING), "log": entries,
+    live = await live_games()
+    return ok({**d, **await panel_stats.numbers(since), "period": period, "teams": teams, "live": live[:8], "live_count": len(live),
+               "playing": len(runner.PLAYING), "log": entries, "attention": await panel_stats.attention(req["perms"]),
                "chart": [{"date": k.strftime("%d.%m"), "games": games[k], "users": users[k]} for k in days]})
+
+
+async def api_insights(req: web.Request) -> web.Response:
+    period = req.query.get("period") if req.query.get("period") in ("7", "30", "all") else "30"
+    return ok({**await panel_stats.insights(period_start(period)), "period": period})
 
 
 # ---------- foydalanuvchilar ----------
@@ -606,34 +624,54 @@ async def api_ban(req: web.Request) -> web.Response:
 
 # ---------- o'yinlar ----------
 async def api_games(req: web.Request) -> web.Response:
-    return ok({"items": live_games()})
+    return ok({"items": await live_games()})
+
+
+async def api_game(req: web.Request) -> web.Response:
+    """Bitta stol: o'rinlar rollarsiz (rollar - api_game_players, alohida ruxsat bilan)."""
+    chat = path_int(req, "chat")
+    row = next((x for x in await live_games() if x["chat_id"] == chat), None)
+    if not row:
+        raise NotFound("O'yin tugagan")
+    r = runner.RUNNERS.get(chat)
+    g = r.game if r else None
+    players = ([{"num": g.num(p.uid), "id": p.uid, "name": p.name, "alive": p.alive, "side": g.sides.get(p.uid), "pair": g.pairs.get(p.uid)}
+                for p in g.players] if g else
+               [{"num": i, "id": u, "name": n, "alive": True, "side": r.sides.get(u), "pair": None}
+                for i, (u, n) in enumerate(r.members if r else [], 1)])
+    return ok({**row, "players": players})
+
+
+_seen_roles: set[tuple[int, int]] = set()  # (admin, o'yin): sahifa o'zini yangilab tursa ham jurnalga bir marta
 
 
 async def api_game_players(req: web.Request) -> web.Response:
     need(req, "games")
     chat = path_int(req, "chat")
     r = runner.RUNNERS.get(chat)
-    if not r:
-        raise NotFound("O'yin tugagan")
-    if r.game:
-        players = [{"id": p.uid, "name": p.name, "role": p.role, "team": p.team, "alive": p.alive}
-                   for p in r.game.players]
-    else:
-        players = [{"id": u, "name": n, "role": None, "team": None, "alive": True} for u, n in r.members]
-    await audit(req, "view_roles", chat, r.title)
-    return ok({"players": players, "title": r.title, "lobby": r.game is None})
+    if not r or not r.game:
+        raise NotFound("O'yin tugagan" if not r else "O'yin hali boshlanmagan")
+    if (key := (req["uid"], r.game_id)) not in _seen_roles:
+        _seen_roles.add(key)
+        await audit(req, "view_roles", chat, r.title)
+    return ok({"players": [{"id": p.uid, "name": p.name, "role": p.role, "team": p.team, "alive": p.alive} for p in r.game.players]})
 
 
 async def api_game_stop(req: web.Request) -> web.Response:
+    """Mafiya o'yini, ro'yxat yoki Sirli so'z raundi."""
     need(req, "games")
     chat = path_int(req, "chat")
     d = await body(req)
     reason = as_str(d.get("reason"), 200, "Sabab")
-    r = runner.RUNNERS.get(chat)
-    if not r:
+    why = "🛑 O'yin administrator tomonidan to'xtatildi." + (f"\nSabab: {texts.escape(reason)}" if reason else "")
+    if r := runner.RUNNERS.get(chat):
+        await r.abort(why)
+    elif (c := crocodile.ROUNDS.get(chat)) and BOT:
+        await runner.send(BOT, chat, why)
+        await crocodile.end(BOT, c, "stopped")
+    else:
         raise NotFound("O'yin allaqachon tugagan")
-    await r.abort("🛑 O'yin administrator tomonidan to'xtatildi." + (f"\nSabab: {texts.escape(reason)}" if reason else ""))
-    await audit(req, "stop_game", chat, reason or r.title)
+    await audit(req, "stop_game", chat, reason)
     return ok()
 
 
@@ -687,7 +725,7 @@ async def api_groups(req: web.Request) -> web.Response:
     else:
         rows, total = await db.groups_page(q, sort, page)
     infos = await asyncio.gather(*(chat_info(g["chat_id"]) for g in rows))
-    live = {g["chat_id"] for g in live_games()}
+    live = {g["chat_id"] for g in await live_games()}
     for g, info in zip(rows, infos):
         g.update(info, live=g["chat_id"] in live)
     return paged(rows, total, page)
@@ -714,7 +752,7 @@ async def api_group(req: web.Request) -> web.Response:
         teams[team_of(w)] += n
     place = next((r for r in await db.top_groups(None) if r["chat_id"] == chat), {})
     return ok({**g, **info, "teams": teams, "owner": owner, "link": f"https://t.me/{username}" if username else invite,
-               "live": chat in runner.RUNNERS, "place": place.get("place"), "points": place.get("points", 0)})
+               "live": chat in runner.RUNNERS or chat in crocodile.ROUNDS, "place": place.get("place"), "points": place.get("points", 0)})
 
 
 async def need_group(chat: int) -> None:
@@ -736,28 +774,85 @@ async def api_group_players(req: web.Request) -> web.Response:
     return paged(items, await db.top_count(chat), page)
 
 
-SETTING_RANGES = {k: (lo, hi) for k, (lo, hi, _) in config.TIMER_RANGES.items()}
+# Guruh sozlamalari: kalit -> (nomi, izohi). Sahifa ham, jurnal ham shundan; chegaralar /settings dagi bilan bir xil
+SETTINGS = {
+    "game_mode": ("O'yin", "Bir guruhda bir vaqtda bittasi"),
+    "lobby": ("Ro'yxat", "O'yin boshlanguncha kutish"), "night": ("Tun", ""), "day": ("Kun", "Muhokama vaqti"), "vote": ("Ovoz berish", ""),
+    "confirm": ("Osishni tasdiqlash", "Osishdan oldin 👍 / 👎 so'raladi"), "items": ("Buyumlar", "Do'kondan olingan himoya va boshqalar o'yinda ishlaydi"),
+    "afk": ("AFK chiqarish", "Tunda harakat qilmagan o'yinchi chiqariladi"), "disabled": ("O'chirilgan rollar", "Bu rollar shu guruhda tushmaydi"),
+    "rank_tag": ("Unvon tegi", "O'yin tugagach o'yinchining guruhdagi tegi: unvon va g'alabalar"),
+    "role_emoji": ("Rol rasmlari", "O'chirilsa, rollar oddiy emoji bilan chiqadi"),
+    "mod_ads": ("Reklama tozalash", "Havola, kanal va bot reklamasi o'chiriladi"), "mod_ads_act": ("Reklama jazosi", ""),
+    "mod_swear": ("So'kinish tozalash", ""), "mod_swear_act": ("So'kinish jazosi", ""), "mod_swear_min": ("Ovozini o'chirish muddati", "Mute jazosi uchun"),
+    "mod_warn_max": ("Nechta ogohlantirish ban bo'ladi", ""), "mod_report": ("Shikoyat", "/report buyrug'i"),
+    "mod_bots": ("Bot qo'shish taqiqi", "Oddiy a'zo qo'shgan bot darhol chiqariladi"),
+    "admins_owner": ("Adminlarni faqat ega chaqiradi", ".admins buyrug'i boshqalarda ishlamaydi")}
+GAME_MODES = {"mafia": "Mafiya", "croc": "Sirli so'z"}
+
+
+def settings_schema() -> dict:
+    """Sahifa shu ro'yxat bo'yicha chiziladi: time / num / pick / roles / bool."""
+    from .handlers import SWEAR_MINS, WARN_MAX
+    acts = {k: v.split(" ", 1)[1] for k, v in texts.MOD_ACTS.items()}
+    kinds = {**{k: {"kind": "time", "lo": lo, "hi": hi, "step": st} for k, (lo, hi, st) in config.TIMER_RANGES.items()},
+             "game_mode": {"kind": "pick", "options": GAME_MODES}, "mod_ads_act": {"kind": "pick", "options": acts}, "mod_swear_act": {"kind": "pick", "options": acts},
+             "mod_swear_min": {"kind": "pick", "options": {m: texts.dur(m * 60) for m in SWEAR_MINS}},
+             "mod_warn_max": {"kind": "num", "lo": WARN_MAX[0], "hi": WARN_MAX[1]},
+             "disabled": {"kind": "roles", "roles": [c for c in ROLES if c not in CORE]}}
+    return {k: {"label": label, "about": about, **kinds.get(k, {"kind": "bool"})} for k, (label, about) in SETTINGS.items()}
+
+
+def clean_settings(d: dict) -> dict:
+    """Faqat ma'lum kalitlar, har biri o'z chegarasida; bittasi xato bo'lsa hech narsa yozilmaydi."""
+    schema = settings_schema()
+    if not d or set(d) - set(schema):
+        raise Bad("Noma'lum sozlama")
+    out = {}
+    for k, v in d.items():
+        f = schema[k]
+        if f["kind"] in ("time", "num"):
+            out[k] = as_int(v, f["lo"], f["hi"], f["label"])
+        elif f["kind"] == "bool" and isinstance(v, bool):
+            out[k] = v
+        elif f["kind"] == "pick" and not isinstance(v, (bool, list, dict)) and v in f["options"]:
+            out[k] = v
+        elif f["kind"] == "roles" and isinstance(v, list) and all(isinstance(x, str) and x in f["roles"] for x in v):
+            out[k] = sorted(set(v))
+        else:
+            raise Bad(f"{f['label']}: noto'g'ri qiymat")
+    return out
+
+
+def _setting_text(k: str, v) -> str:
+    if isinstance(v, bool):
+        return "yoqilgan" if v else "o'chiq"
+    if k in config.TIMER_RANGES or k == "mod_swear_min":
+        return texts.dur(v * (60 if k == "mod_swear_min" else 1))
+    if k == "disabled":
+        return ", ".join(ROLES[c].name.split(" ", 1)[1] for c in v if c in ROLES) or "yo'q"
+    return GAME_MODES.get(v) or (texts.MOD_ACTS[v].split(" ", 1)[1] if v in texts.MOD_ACTS else str(v))
 
 
 async def api_group_settings(req: web.Request) -> web.Response:
     need(req, "groups")
     chat = path_int(req, "chat")
     await need_group(chat)
-    d = await body(req)
+    new = clean_settings(await body(req))
     cur = await db.group_settings(chat)
-    new = dict(cur)
-    for k, (lo, hi) in SETTING_RANGES.items():
-        if k in d:
-            new[k] = as_int(d[k], lo, hi, k)
-    for k in ("items", "afk", "confirm", "rank_tag", "role_emoji", "admins_owner"):
-        if k in d:
-            if not isinstance(d[k], bool):
-                raise Bad(f"{k}: ha/yo'q")
-            new[k] = d[k]
-    await db.save_group_settings(chat, new)
-    diff = ", ".join(f"{k}: {cur.get(k)} → {v}" for k, v in new.items() if cur.get(k) != v)
+    mode = new.pop("game_mode", cur["game_mode"])
+    s = {**cur, **new}
+    if mode != cur["game_mode"]:  # saqlash ham shu yerda: o'yin yoki raund ketayotgan bo'lsa hech narsa yozilmaydi
+        if not BOT:
+            raise Bad("Bot ishlamayapti")
+        if err := await crocodile.switch(BOT, chat, s):
+            raise Bad(err)
+    else:
+        await db.save_group_settings(chat, s)
+    moderation.forget(chat)
+    diff = ", ".join(f"{SETTINGS[k][0]}: {_setting_text(k, cur.get(k))} → {_setting_text(k, v)}" for k, v in s.items()
+                     if k in SETTINGS and cur.get(k) != v)
     await audit(req, "group_settings", chat, diff or "o'zgarishsiz")
-    return ok({"settings": new})
+    return ok({"settings": s})
 
 
 async def api_group_leave(req: web.Request) -> web.Response:
@@ -858,6 +953,8 @@ async def api_income(req: web.Request) -> web.Response:
 # ---------- iqtisod ----------
 ECON_RANGES = {"reward_win": (0, 100_000), "reward_play": (0, 100_000),
                "ref_bonus": (0, 100_000), "diamond_rate": (1, 1_000_000)}
+ECON_NAMES = {"reward_win": "G'alaba mukofoti", "reward_play": "Ishtirok mukofoti", "ref_bonus": "Taklif bonusi",
+              "diamond_rate": "Olmos kursi", "shop_off": "Sotuvdan olingan"}  # jurnal uchun
 
 
 async def api_economy(req: web.Request) -> web.Response:
@@ -871,7 +968,7 @@ async def api_economy_save(req: web.Request) -> web.Response:
     new: dict = {}
     for k, (lo, hi) in ECON_RANGES.items():
         if k in d:
-            new[k] = as_int(d[k], lo, hi, k)
+            new[k] = as_int(d[k], lo, hi, ECON_NAMES[k])
     if "shop" in d:
         if not isinstance(d["shop"], dict) or set(d["shop"]) - set(config.SHOP):
             raise Bad("Do'kon narxlari noto'g'ri")
@@ -889,12 +986,12 @@ async def api_economy_save(req: web.Request) -> web.Response:
     if not new:
         raise Bad("O'zgarish yo'q")
     await db.save_settings(new)
-    changes = []
+    changes, off = [], lambda codes: ", ".join(texts.ITEMS[c] for c in codes) or "yo'q"
     for k, v in new.items():
         if k in ("shop", "shop_gems", "role_picks"):
-            changes += [f"{i}: {old[k][i]} → {p}" for i, p in v.items() if old[k][i] != p]
+            changes += [f"{texts.ITEMS[f'r_{i}' if k == 'role_picks' else i]}: {old[k][i]} → {p}" for i, p in v.items() if old[k][i] != p]
         elif old.get(k) != v:
-            changes.append(f"{k}: {old.get(k)} → {v}")
+            changes.append(f"{ECON_NAMES[k]}: " + (f"{off(old[k])} → {off(v)}" if k == "shop_off" else f"{old[k]} → {v}"))
     await audit(req, "economy", "", "; ".join(changes) or "o'zgarishsiz")
     return ok({"values": db.economy()})
 
@@ -1074,6 +1171,22 @@ async def api_croc_words_save(req: web.Request) -> web.Response:
     crocodile.set_words(await db.croc_words())
     await audit(req, "croc_words", "", f"+{on} / -{off}, jami {len(crocodile.WORDS)}")
     return ok({"words": list(crocodile.WORDS), "added": on, "removed": off})
+
+
+# ---------- zaxira ----------
+async def api_backup(req: web.Request) -> web.Response:
+    need(req, "owner")
+    return ok({"day": config.BACKUP_DAY, "hour": config.BACKUP_HOUR})
+
+
+async def api_backup_now(req: web.Request) -> web.Response:
+    """Fayl botdagi shaxsiy chatga keladi (fonda); yetmasa - bot aytadi."""
+    need(req, "owner")
+    if not BOT:
+        raise Bad("Bot ishlamayapti")
+    runner.spawn(backup.now(BOT, req["uid"]))
+    await audit(req, "backup", "", "paneldan")
+    return ok()
 
 
 # ---------- adminlar va jurnal ----------
@@ -1308,6 +1421,8 @@ def make_app() -> web.Application:
     r.add_post("/api/users/{uid}/nickname", api_nickname)
     r.add_post("/api/users/{uid}/gift-demo", api_gift_demo)
     r.add_get("/api/games", api_games)
+    r.add_get("/api/insights", api_insights)
+    r.add_get("/api/games/{chat}", api_game)
     r.add_get("/api/games/{chat}/players", api_game_players)
     r.add_post("/api/games/{chat}/stop", api_game_stop)
     r.add_get("/api/groups", api_groups)
@@ -1334,6 +1449,8 @@ def make_app() -> web.Application:
     r.add_post("/api/bad-words", api_bad_words_save)
     r.add_get("/api/croc-words", api_croc_words)
     r.add_post("/api/croc-words", api_croc_words_save)
+    r.add_get("/api/backup", api_backup)
+    r.add_post("/api/backup", api_backup_now)
     r.add_get("/api/admins", api_admins)
     r.add_post("/api/admins", api_admin_add)
     r.add_delete("/api/admins/{uid}", api_admin_remove)

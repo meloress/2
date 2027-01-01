@@ -1784,6 +1784,8 @@ async def group_page(chat_id: int) -> dict | None:
         players = await s.scalar(select(func.count(func.distinct(GamePlayer.user_id)))
                                  .where(GamePlayer.chat_id == chat_id, GamePlayer.user_id < FAKE_BASE))
         gems = await s.scalar(select(func.sum(Donation.gems)).where(Donation.chat_id == chat_id))
+        croc = (await s.execute(select(func.count(), func.count(case((CrocRound.started_at >= now() - timedelta(days=7), 1))))
+                                .where(CrocRound.chat_id == chat_id, CrocRound.status != "active"))).one()
         donors = (await s.execute(select(Donation.user_id, User.full_name, func.sum(Donation.gems).label("g"),
                                          func.max(Donation.created_at))
                                   .outerjoin(User, User.telegram_id == Donation.user_id)
@@ -1799,7 +1801,7 @@ async def group_page(chat_id: int) -> dict | None:
             "settings": {**config.DEFAULT_SETTINGS, **(g.settings or {})},
             "total": len(rows), "week": sum(_aware(r.started_at) >= week for r in rows),
             "month": sum(_aware(r.started_at) >= month for r in rows), "winners": winners, "players": int(players or 0),
-            "avg_minutes": round(sum(long) / len(long)) if long else 0, "gems": int(gems or 0),
+            "avg_minutes": round(sum(long) / len(long)) if long else 0, "gems": int(gems or 0), "croc": {"total": croc[0], "week": croc[1]},
             "donors": [{"id": u, "name": n or str(u), "gems": int(x), "at": _aware(at).isoformat()} for u, n, x, at in donors]}
 
 
@@ -1817,6 +1819,11 @@ async def group_games(chat_id: int, page: int, size: int = 20) -> tuple[list[dic
                                       .group_by(GamePlayer.game_id))).all())
     return [{"id": r.id, "winner": r.winner, "at": _aware(r.started_at).isoformat(), "minutes": _minutes(r),
              "players": sizes.get(r.id, 0)} for r in rows], total
+
+
+async def group_titles(chats: list[int]) -> dict[int, str]:
+    async with Session() as s:
+        return dict((await s.execute(select(Group.chat_id, Group.title).where(Group.chat_id.in_(chats)))).all())
 
 
 async def group_ids() -> list[int]:

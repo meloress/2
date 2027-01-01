@@ -2015,17 +2015,7 @@ async def cmd_backup(msg: Message):
     from . import backup
     await db.log_action(msg.from_user.id, "backup", "", "botdan")
     await msg.answer(texts.BACKUP_WAIT)
-
-    async def run():
-        try:
-            ok = await backup.send_backup(msg.bot, [msg.from_user.id])
-        except Exception:
-            log.exception("zaxira")
-            ok = False
-        if not ok:
-            await send(msg.bot, msg.chat.id, texts.BACKUP_FAIL)
-
-    spawn(run())
+    spawn(backup.now(msg.bot, msg.from_user.id))
 
 
 @router.message(Command("ban", "unban"), PRIVATE, OWNER)
