@@ -34,7 +34,11 @@ COOKIE = "mz_session"
 SESSION_TTL = 12 * 3600
 LOGIN_TTL = 5 * 60
 TZ = timezone(timedelta(hours=5))  # Toshkent
-RANK = {"viewer": 0, "moderator": 1, "owner": 2}
+# Ruxsat kalitlari: bloklash | o'yin rollari va to'xtatish | guruh sozlamalari | balans, buyum, Pro | xabarlar | cheklar va
+# tushum | do'kon narxlari. Bosh admin (ADMIN_IDS) da hammasi + "owner": adminlar, kartalar, so'zlar, zaxira va b.
+PERMS = ("ban", "games", "groups", "balance", "messages", "payments", "shop")
+PRESETS = {"manager": frozenset(PERMS), "moderator": frozenset({"ban", "games"}), "cashier": frozenset({"payments"}),
+           "viewer": frozenset()}
 MAX_AMOUNT = 10 ** 9
 GIFT_DEMO_TTL = 7 * 86400  # paneldan yuborilgan sinov qutisi shuncha ochiladi
 BOT: Bot | None = None
@@ -142,9 +146,16 @@ def ok(data=None) -> web.Response:
     return web.json_response({"ok": True, **(data or {})}, dumps=lambda o: json.dumps(o, ensure_ascii=False))
 
 
-def need(req: web.Request, role: str) -> None:
-    if RANK[req["role"]] < RANK[role]:
+def need(req: web.Request, perm: str) -> None:
+    """perm - PERMS kaliti yoki "owner" (faqat bosh admin)."""
+    if perm not in req["perms"]:
         raise Forbidden()
+
+
+def not_self(req: web.Request, uid: int) -> None:
+    """Pul, olmos, buyum, Pro: bosh admindan boshqa hech kim o'ziga bera olmaydi."""
+    if uid == req["uid"] and "owner" not in req["perms"]:
+        raise Forbidden("O'z hisobingizni o'zgartira olmaysiz: buni bosh admin qiladi")
 
 
 async def body(req: web.Request) -> dict:
@@ -248,16 +259,24 @@ def _harden(req: web.Request, resp) -> None:
         h["Cache-Control"] = "no-store"
 
 
-_roles_cache: dict[int, tuple[float, str | None]] = {}
+_roles_cache: dict[int, tuple[float, tuple[str, frozenset] | None]] = {}
 
 
-async def role_of(uid: int) -> str | None:
+def effective(role: str, perms: list | None) -> frozenset:
+    if role == "owner":
+        return frozenset(PERMS) | {"owner"}
+    return PRESETS[role] if perms is None else frozenset(perms) & frozenset(PERMS)
+
+
+async def access_of(uid: int) -> tuple[str, frozenset] | None:
+    """(rol, ruxsatlar) yoki None - admin emas."""
     hit = _roles_cache.get(uid)
     if hit and hit[0] > time.monotonic():
         return hit[1]
-    role = await db.panel_role(uid)
-    _roles_cache[uid] = (time.monotonic() + 15, role)  # admin o'chirilsa 15 s ichida chiqariladi
-    return role
+    a = await db.panel_access(uid)
+    access = (a[0], effective(*a)) if a else None
+    _roles_cache[uid] = (time.monotonic() + 15, access)  # admin o'chirilsa 15 s ichida chiqariladi
+    return access
 
 
 PUBLIC_API = {"/api/public", "/api/tg-auth", "/api/gift"}
@@ -268,8 +287,8 @@ async def auth(req: web.Request, handler):
     if not req.path.startswith("/api/") or req.path in PUBLIC_API:
         return await handler(req)
     tok = read_token(req.cookies.get(COOKIE, ""), "s")
-    role = await role_of(tok[0]) if tok else None
-    if not tok or not role:
+    access = await access_of(tok[0]) if tok else None
+    if not tok or not access:
         return web.json_response({"error": "Kirish kerak"}, status=401)
     if req.method not in ("GET", "HEAD"):
         origin = req.headers.get("Origin")
@@ -277,14 +296,14 @@ async def auth(req: web.Request, handler):
             return web.json_response({"error": "Ruxsat etilmagan manba"}, status=403)
         if not hmac.compare_digest(req.headers.get("X-CSRF", ""), csrf_for(tok[1])):
             return web.json_response({"error": "Sessiya eskirgan. Sahifani yangilang."}, status=403)
-    req["uid"], req["role"], req["nonce"] = tok[0], role, tok[1]
+    req["uid"], req["nonce"], (req["role"], req["perms"]) = tok[0], tok[1], access
     return await handler(req)
 
 
 # ---------- kirish ----------
 async def page_auth(req: web.Request) -> web.Response:  # noqa: RET503 (redirect raise bilan)
     tok = read_token(req.query.get("t", ""), "login")
-    if not tok or not _use_once(tok[1]) or not await role_of(tok[0]):
+    if not tok or not _use_once(tok[1]) or not await access_of(tok[0]):
         raise web.HTTPSeeOther("/#/login?err=link")
     resp = web.HTTPSeeOther("/")
     resp.set_cookie(COOKIE, make_token("s", tok[0], SESSION_TTL), max_age=SESSION_TTL, httponly=True,
@@ -296,7 +315,7 @@ async def page_auth(req: web.Request) -> web.Response:  # noqa: RET503 (redirect
 async def api_tg_auth(req: web.Request) -> web.Response:
     """Mini app (pastki "Admin panel" tugmasi) orqali kirish: Telegram imzolagan initData -> sessiya."""
     uid = tg_init_uid(str((await body(req)).get("init", ""))[:4096])
-    if not uid or not await role_of(uid):
+    if not uid or not await access_of(uid):
         return web.json_response({"error": "Kirish rad etildi"}, status=403)
     resp = ok()
     resp.set_cookie(COOKIE, make_token("s", uid, SESSION_TTL), max_age=SESSION_TTL, httponly=True,
@@ -313,7 +332,7 @@ async def api_me(req: web.Request) -> web.Response:
     u = await db.get_user(req["uid"])
     return ok({
         "id": req["uid"], "name": u.full_name if u else str(req["uid"]), "role": req["role"],
-        "csrf": csrf_for(req["nonce"]), "bot": runner.BOT_USERNAME,
+        "perms": sorted(req["perms"] - {"owner"}), "csrf": csrf_for(req["nonce"]), "bot": runner.BOT_USERNAME,
         "roles": {c: {"name": r.name, "team": r.team} for c, r in ROLES.items()},
         "items": {c: {"name": n, "about": texts.ITEM_ABOUT.get(c, "")} for c, n in texts.ITEMS.items()},
     })
@@ -442,8 +461,9 @@ async def _notify(uid: int, text: str) -> None:
 
 
 async def api_balance(req: web.Request) -> web.Response:
-    need(req, "owner")
+    need(req, "balance")
     uid = path_int(req, "uid")
+    not_self(req, uid)
     d = await body(req)
     cur = d.get("currency")
     if cur not in ("dollars", "diamonds"):
@@ -466,8 +486,9 @@ async def api_balance(req: web.Request) -> web.Response:
 
 
 async def api_item(req: web.Request) -> web.Response:
-    need(req, "owner")
+    need(req, "balance")
     uid = path_int(req, "uid")
+    not_self(req, uid)
     d = await body(req)
     item = d.get("item")
     if item not in texts.ITEMS:
@@ -482,8 +503,9 @@ async def api_item(req: web.Request) -> web.Response:
 
 async def api_pro(req: web.Request) -> web.Response:
     """Pro berish (days > 0, muddat ustiga qo'shiladi; tier 1..3, standart 3) yoki olib tashlash (days = 0)."""
-    need(req, "owner")
+    need(req, "balance")
     uid = path_int(req, "uid")
+    not_self(req, uid)
     d = await body(req)
     days = as_int(d.get("days"), 0, 3650, "Kun")
     tier = as_int(d.get("tier", 3), 1, 3, "Daraja")
@@ -514,7 +536,7 @@ async def api_gift_demo(req: web.Request) -> web.Response:
 
 async def api_nickname(req: web.Request) -> web.Response:
     """Nickname'ni o'chirish (haqoratli/aldovchi laqab)."""
-    need(req, "moderator")
+    need(req, "ban")
     uid = path_int(req, "uid")
     if not await db.get_user(uid):
         raise NotFound("Foydalanuvchi topilmadi")
@@ -524,7 +546,7 @@ async def api_nickname(req: web.Request) -> web.Response:
 
 
 async def api_ban(req: web.Request) -> web.Response:
-    need(req, "moderator")
+    need(req, "ban")
     uid = path_int(req, "uid")
     d = await body(req)
     banned = d.get("banned")
@@ -545,7 +567,7 @@ async def api_games(req: web.Request) -> web.Response:
 
 
 async def api_game_players(req: web.Request) -> web.Response:
-    need(req, "moderator")
+    need(req, "games")
     chat = path_int(req, "chat")
     r = runner.RUNNERS.get(chat)
     if not r:
@@ -560,7 +582,7 @@ async def api_game_players(req: web.Request) -> web.Response:
 
 
 async def api_game_stop(req: web.Request) -> web.Response:
-    need(req, "moderator")
+    need(req, "games")
     chat = path_int(req, "chat")
     d = await body(req)
     reason = as_str(d.get("reason"), 200, "Sabab")
@@ -658,7 +680,7 @@ SETTING_RANGES = {k: (lo, hi) for k, (lo, hi, _) in config.TIMER_RANGES.items()}
 
 
 async def api_group_settings(req: web.Request) -> web.Response:
-    need(req, "owner")
+    need(req, "groups")
     chat = path_int(req, "chat")
     if not await db.group_exists(chat):
         raise NotFound("Guruh topilmadi")
@@ -680,7 +702,7 @@ async def api_group_settings(req: web.Request) -> web.Response:
 
 
 async def api_group_leave(req: web.Request) -> web.Response:
-    need(req, "owner")
+    need(req, "groups")
     chat = path_int(req, "chat")
     if chat >= 0:
         raise Bad("Bu guruh emas")
@@ -704,7 +726,7 @@ async def api_economy(req: web.Request) -> web.Response:
 
 
 async def api_economy_save(req: web.Request) -> web.Response:
-    need(req, "owner")
+    need(req, "shop")
     d = await body(req)
     old = db.economy()
     new: dict = {}
@@ -916,9 +938,15 @@ async def api_croc_words_save(req: web.Request) -> web.Response:
 
 
 # ---------- adminlar va jurnal ----------
+async def _admins_view() -> dict:
+    return {"items": [{**a, "perms": sorted(effective(a["role"], a["perms"]) - {"owner"}), "custom": a["perms"] is not None}
+                      for a in await db.list_admins()],
+            "presets": {r: sorted(p) for r, p in PRESETS.items()}}
+
+
 async def api_admins(req: web.Request) -> web.Response:
     need(req, "owner")
-    return ok({"items": await db.list_admins()})
+    return ok(await _admins_view())
 
 
 async def api_admin_add(req: web.Request) -> web.Response:
@@ -928,18 +956,23 @@ async def api_admin_add(req: web.Request) -> web.Response:
     role = d.get("role")
     if role not in db.ROLES_PANEL:
         raise Bad("Rolni tanlang")
+    perms = d.get("perms")  # bo'lmasa - roldagi standart
+    if perms is not None:
+        if not isinstance(perms, list) or any(p not in PERMS for p in perms):
+            raise Bad("Ruxsatlar noto'g'ri")
+        perms = None if set(perms) == PRESETS[role] else sorted(set(perms))
     u = await db.user_by_username(who) if who.startswith("@") else (
         await db.get_user(int(who)) if who.isdigit() and len(who) < 19 else None)
     if not u:
         raise Bad("Foydalanuvchi topilmadi. U avval botga /start yozgan bo'lishi kerak.")
     if u.telegram_id in config.ADMIN_IDS:
         raise Bad("Bu bosh admin: uning rolini faqat ADMIN_IDS orqali o'zgartirish mumkin")
-    await db.set_admin(u.telegram_id, role, req["uid"])
+    await db.set_admin(u.telegram_id, role, req["uid"], perms)
     _roles_cache.pop(u.telegram_id, None)
     if BOT:
         await set_menu(BOT, u.telegram_id, True)
-    await audit(req, "admin_set", u.telegram_id, role)
-    return ok({"items": await db.list_admins()})
+    await audit(req, "admin_set", u.telegram_id, role if perms is None else f"{role}: {', '.join(perms) or 'hech narsa'}")
+    return ok(await _admins_view())
 
 
 async def api_admin_remove(req: web.Request) -> web.Response:
@@ -953,7 +986,7 @@ async def api_admin_remove(req: web.Request) -> web.Response:
     if BOT:
         await set_menu(BOT, uid, False)
     await audit(req, "admin_remove", uid)
-    return ok({"items": await db.list_admins()})
+    return ok(await _admins_view())
 
 
 async def api_log(req: web.Request) -> web.Response:
@@ -1092,7 +1125,7 @@ MAX_PHOTO = 10 * 1024 * 1024
 
 
 async def api_broadcast_send(req: web.Request) -> web.Response:
-    need(req, "owner")
+    need(req, "messages")
     if not BOT:
         raise Bad("Bot ishlamayapti")
     try:
@@ -1159,7 +1192,7 @@ async def api_broadcast_send(req: web.Request) -> web.Response:
 
 
 async def api_broadcast_cancel(req: web.Request) -> web.Response:
-    need(req, "owner")
+    need(req, "messages")
     bid = path_int(req, "bid")
     if BROADCAST["id"] != bid:
         raise Bad("Bu e'lon yuborilmayapti")

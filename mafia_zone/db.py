@@ -580,7 +580,8 @@ COLUMNS = [("users", "last_seen", "TIMESTAMP WITH TIME ZONE"), ("users", "leave_
            ("groups", "username", "VARCHAR(64) NOT NULL DEFAULT ''"),
            ("users", "pro_tier", "INTEGER"), ("users", "title", "VARCHAR(64)"),
            ("card_orders", "msg_id", "BIGINT"), ("card_orders", "pro_tier", "INTEGER"), ("users", "gender", "VARCHAR(1)"), ("groups", "invite", "VARCHAR(128) NOT NULL DEFAULT ''"),
-           ("groups", "bot_ok", "BOOLEAN NOT NULL DEFAULT TRUE")]
+           ("groups", "bot_ok", "BOOLEAN NOT NULL DEFAULT TRUE"),
+           ("panel_admins", "perms", "JSONB")]
 
 
 def _migrate(conn) -> None:
@@ -1425,7 +1426,8 @@ class PanelAdmin(Base):
     """Paneldagi qo'shimcha adminlar. Bosh adminlar (ADMIN_IDS) bu yerda saqlanmaydi."""
     __tablename__ = "panel_admins"
     user_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
-    role: Mapped[str] = mapped_column(String(16))  # moderator / viewer
+    role: Mapped[str] = mapped_column(String(16))  # ROLES_PANEL
+    perms: Mapped[list | None] = mapped_column(Json)  # faqat shu admin uchun ruxsatlar (panel.PERMS); None - roldagi standart
     added_by: Mapped[int] = mapped_column(BigInteger)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
@@ -1529,15 +1531,21 @@ async def save_settings(values: dict) -> None:
 
 
 # ---------- adminlar va jurnal ----------
-ROLES_PANEL = ("moderator", "viewer")
+ROLES_PANEL = ("manager", "moderator", "cashier", "viewer")
+
+
+async def panel_access(uid: int) -> tuple[str, list | None] | None:
+    """(rol, shaxsiy ruxsatlar yoki None - roldagi standart); admin bo'lmasa None."""
+    if uid in config.ADMIN_IDS:
+        return "owner", None
+    async with Session() as s:
+        a = await s.get(PanelAdmin, uid)
+        return (a.role, a.perms) if a and a.role in ROLES_PANEL else None
 
 
 async def panel_role(uid: int) -> str | None:
-    if uid in config.ADMIN_IDS:
-        return "owner"
-    async with Session() as s:
-        a = await s.get(PanelAdmin, uid)
-        return a.role if a and a.role in ROLES_PANEL else None
+    a = await panel_access(uid)
+    return a[0] if a else None
 
 
 async def list_admins() -> list[dict]:
@@ -1548,20 +1556,20 @@ async def list_admins() -> list[dict]:
         owners = {u.telegram_id: u for u in await s.scalars(
             select(User).where(User.telegram_id.in_(list(config.ADMIN_IDS))))}
     out = [{"id": uid, "name": owners[uid].full_name if uid in owners else "",
-            "username": owners[uid].username if uid in owners else None, "role": "owner"}
+            "username": owners[uid].username if uid in owners else None, "role": "owner", "perms": None}
            for uid in sorted(config.ADMIN_IDS)]
-    out += [{"id": a.user_id, "name": name or "", "username": un, "role": a.role}
+    out += [{"id": a.user_id, "name": name or "", "username": un, "role": a.role, "perms": a.perms}
             for a, name, un in rows if a.user_id not in config.ADMIN_IDS]
     return out
 
 
-async def set_admin(uid: int, role: str, by: int) -> None:
+async def set_admin(uid: int, role: str, by: int, perms: list | None = None) -> None:
     async with Session.begin() as s:
         a = await s.get(PanelAdmin, uid)
         if a:
-            a.role = role
+            a.role, a.perms = role, perms
         else:
-            s.add(PanelAdmin(user_id=uid, role=role, added_by=by))
+            s.add(PanelAdmin(user_id=uid, role=role, perms=perms, added_by=by))
 
 
 async def remove_admin(uid: int) -> bool:
