@@ -81,6 +81,12 @@ def test_dashboard_numbers():
         assert d["playing_groups"] - old["playing_groups"] == 2  # shu davrda mafiya yoki Sirli so'z o'ynagan guruhlar
         await db.group_settings(CHAT - 1, "So'z guruhi")
         assert (await (await c.get(f"/api/groups/{CHAT - 1}")).json())["croc"] == {"total": 1, "week": 1}
+        await db.log_action(MOD, "ban", USER, "sabab")
+        for _ in range(8):  # panel har ochilganda yoziladi: bosh sahifada ishlarni siqib chiqarmaydi, jurnalda qoladi
+            await db.log_action(MOD, "login")
+        log = (await (await c.get("/api/dashboard")).json())["log"]
+        assert log[0]["action"] == "ban" and all(e["action"] != "login" for e in log)
+        assert (await (await c.get("/api/log")).json())["items"][0]["action"] == "login"
     run(s)
 
 

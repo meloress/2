@@ -1,11 +1,18 @@
 """Panelning ko'rinadigan qismi: rasmlar, shriftlar, sarlavhalar va JS fayllarining statik tekshiruvi."""
+import json
 import re
+import shutil
+import subprocess
+
+import pytest
 
 from mafia_zone import panel
 from mafia_zone.engine.roles import ROLES
 from tests.test_panel import run
 
 UI = panel.STATIC / "panel"
+JS = {p.name: p.read_text("utf-8") for p in (panel.STATIC / "app.js", *sorted(UI.glob("*.js")))}
+ALL = "\n".join(JS.values())
 BANDS = ("kun", "tun", "town", "komissar", "jurnalist", "konchi", "aferist", "donishmand", "qorovul")
 
 
@@ -36,3 +43,44 @@ def test_fonts_are_ours_and_files_revalidate():
         assert "font-src 'self'" in r.headers["Content-Security-Policy"] and "http" in r.headers["Content-Security-Policy"]
         assert "Cache-Control" not in (await c.get("/static/gift.js")).headers  # u o'zining ?v= bilan keladi
     run(s)
+
+
+def test_js_never_writes_raw_html():
+    """Ism va matnlarga ishonib bo'lmaydi: hamma narsa core.h() orqali textContent bo'lib chiqadi.
+    append() ham faqat core.js da: u massivni yoyadi, null'ni tashlaydi (aks holda sahifada "null", "[object ...]" chiqardi)."""
+    assert not re.findall(r"\.(?:inner|outer)HTML|insertAdjacentHTML|document\.write|\beval\(|new Function", ALL)
+    assert {n for n, src in JS.items() if ".append(" in src} == {"core.js"}
+
+
+def test_js_and_server_know_the_same_addresses():
+    """Har so'rov manzili serverda bor va serverdagi har bir manzil panelda ishlatiladi: birorta funksiya yo'qolib qolmaydi."""
+    used = {re.sub(r"\$\{[^}]*\}", "{}", p) for p in re.findall(r"/api/(?:\$\{[^}]*\}|[\w/-])+", ALL)}
+    served = {re.sub(r"\{\w+\}", "{}", r.resource.canonical) for r in panel.make_app().router.routes() if r.resource.canonical.startswith("/api/")}
+    assert used == served - {"/api/gift"}  # u - sovg'a sahifasiniki
+
+
+def test_js_lists_cover_the_server():
+    """Qo'lda yozilgan ro'yxatlar: yangi sozlama, ruxsat yoki jurnal amali panelda nomsiz qolmasin."""
+    parts = re.search(r"const PARTS = (\[.*\]);", JS["groups.js"])[1]
+    assert sorted(k for _, keys in json.loads(parts) for k in keys) == sorted(panel.SETTINGS)
+    perm = re.search(r"const PERM = \{(.*?)\n?\};", JS["system.js"], re.S)[1]
+    assert set(re.findall(r"(\w+): \[", perm)) == set(panel.PERMS)
+    did = set(re.findall(r"(\w+): \"", re.search(r"const DID = \{(.*?)\};", JS["system.js"], re.S)[1]))
+    py = "\n".join((panel.STATIC.parent / f"{m}.py").read_text("utf-8") for m in ("panel", "handlers", "broadcast"))
+    acts = set(re.findall(r"(?:audit\(req|log_action\([^\n,]+), \"(\w+)\"", py)) | {"unban", "broadcast_cancel", "broadcast_resume", "broadcast_recall"}
+    assert {"login", "ban", "payment", "broadcast", "backup"} <= acts and acts <= did, acts - did
+
+
+def test_js_modules_import_what_exists():
+    """Yo'q narsani import qilgan modul butun panelni oq sahifaga aylantiradi, node --check esa buni ko'rmaydi."""
+    gives = {n: set(re.findall(r"export (?:async )?(?:function|const|class|let) (\w+)", src)) for n, src in JS.items()}
+    for name, src in JS.items():
+        for names, file in re.findall(r'import \{([^}]+)\} from "\./(?:panel/)?([\w.]+)"', src):
+            assert {x.strip() for x in names.split(",")} <= gives[file], (name, file)
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node yo'q")
+def test_js_syntax():
+    for name, src in JS.items():
+        r = subprocess.run(["node", "--input-type=module", "--check"], input=src, capture_output=True, text=True, encoding="utf-8")
+        assert r.returncode == 0, (name, r.stderr[:400])

@@ -29,7 +29,7 @@ def test_log_filters_and_names():
         day = lambda n: (db.now() + db.TASHKENT - timedelta(days=n)).date().isoformat()
         assert (await _get(c, "/api/log", admin=MOD, from_=day(0), to=day(0)))["total"] == mine["total"]
         assert (await _get(c, "/api/log", admin=MOD, to=day(1)))["total"] == 0
-        for bad in ({"from_": "abc"}, {"to": "2027-13-01"}, {"admin": "x"}):
+        for bad in ({"from_": "abc"}, {"to": "2027-13-01"}, {"from_": "0001-01-01"}, {"admin": "x"}):
             await _get(c, "/api/log", 400, **bad)
         far = await _get(c, "/api/log", page=9999)
         assert far["items"] == [] and far["total"] > 0

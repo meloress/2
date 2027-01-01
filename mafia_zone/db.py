@@ -1622,14 +1622,16 @@ async def log_action(admin_id: int, action: str, target="", details: str = "") -
 
 
 async def get_log(page: int, size: int = 20, admin: int | None = None, action: str = "", target="",
-                  since: datetime | None = None, until: datetime | None = None) -> tuple[list[dict], int]:
+                  since: datetime | None = None, until: datetime | None = None, skip: str = "") -> tuple[list[dict], int]:
     """Yangisi birinchi. admin_id 0 - botning o'zi (masalan, ban muddati tugadi). target_name - odam yoki guruh nomi
-    (e'lon va to'lov raqamlarida yo'q)."""
+    (e'lon va to'lov raqamlarida yo'q). skip - ko'rsatilmaydigan amal."""
     w = []
     if admin is not None:
         w.append(AdminLog.admin_id == admin)
     if action:
         w.append(AdminLog.action == action)
+    if skip:
+        w.append(AdminLog.action != skip)
     if target:
         w.append(AdminLog.target == str(target))
     if since:

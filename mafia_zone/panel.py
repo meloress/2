@@ -195,7 +195,7 @@ def day_arg(req: web.Request, key: str) -> datetime | None:
     v = req.query.get(key, "")
     try:
         return datetime.strptime(v, "%Y-%m-%d").replace(tzinfo=TZ).astimezone(timezone.utc) if v else None
-    except ValueError:
+    except (ValueError, OverflowError):  # 0001-yil UTC'ga o'tmaydi
         raise Bad("Sana noto'g'ri (masalan 2027-01-31)")
 
 
@@ -428,7 +428,7 @@ async def api_dashboard(req: web.Request) -> web.Response:
     teams = dict.fromkeys(TEAM_KEYS, 0)
     for w, n in d.pop("winners").items():
         teams[team_of(w)] += n
-    entries, _ = await db.get_log(0, 6)
+    entries, _ = await db.get_log(0, 6, skip="login")  # panel har ochilganda yoziladi - qilingan ishlar ko'rinmay qolardi
     live = await live_games()
     return ok({**d, **await panel_stats.numbers(since), "period": period, "teams": teams, "live": live[:8], "live_count": len(live),
                "playing": len(runner.PLAYING), "log": entries, "attention": await panel_stats.attention(req["perms"]),

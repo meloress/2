@@ -405,14 +405,6 @@ def test_pro_grant_remove_and_nickname():
     run(s)
 
 
-def test_panel_js_never_appends_raw_arrays():
-    """el.append(arr) massivni "[object HTMLElement]" matniga aylantiradi - faqat append(...arr)."""
-    import re
-    from pathlib import Path
-    js = (Path(__file__).resolve().parent.parent / "mafia_zone" / "panel_static" / "app.js").read_text(encoding="utf-8")
-    assert not re.findall(r"\.append\((?!\.\.\.)[\w.]+\.(?:map|filter)\(", js)
-
-
 def test_panel_couple_lock_set_and_clear():
     """💍 Para qulfi panelda: faqat bosh admin; para bo'lmasa ham majburan para qiladi (eski paralar uziladi)."""
     async def s(c):
