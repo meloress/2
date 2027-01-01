@@ -1,6 +1,8 @@
 """Panel: bosh sahifa (e'tibor kerak, raqamlar), o'yin tahlili, jonli stollar (Sirli so'z ham), guruhning hamma sozlamasi, zaxira."""
+import asyncio
 import time
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import delete, update
@@ -8,7 +10,7 @@ from sqlalchemy import delete, update
 from mafia_zone import backup, broadcast, config, crocodile, db, moderation, panel, runner, texts
 from mafia_zone.engine.game import Game
 from tests.test_access import AnyBot
-from tests.test_panel import MOD, OTHER, OWNER, USER, VIEWER, login, run, until
+from tests.test_panel import MOD, OTHER, OWNER, USER, VIEWER, FakeBot, login, run, until
 
 CHAT = -100_700_1
 
@@ -51,16 +53,18 @@ def test_insights():
         await game(CHAT, "mafia", mafia, day(20))
         await game(CHAT, "couple", town, day(1))  # tomonlar boshqa: rol foiziga kirmaydi
         await game(CHAT, "oq", town, day(1))
+        await game(CHAT, "couple", town, day(5, 1))  # tungi 01:30: UTC bo'yicha bir kun oldin
         await game(CHAT, "town", [*town, (runner.FAKE_BASE + 1, "doktor", "town", True)], day(1))  # /testgame
         d = await (await c.get("/api/insights", params={"period": "7"})).json()
         roles = {r["code"]: r for r in d["roles"]}
         assert (roles["don"]["games"], roles["don"]["wins"], roles["don"]["pct"]) == (2, 1, 50) and "doktor" not in roles
-        assert len(d["hours"]) == 24 and d["hours"][23] == 1 and d["hours"][12] == 3  # Toshkent vaqti; para va Oq-Qora ham o'yin
+        assert len(d["hours"]) == 24 and d["hours"][23] == d["hours"][1] == 1 and d["hours"][12] == 3  # Toshkent vaqti; para va Oq-Qora ham o'yin
         month = await (await c.get("/api/insights", params={"period": "30"})).json()
         assert {r["code"]: (r["games"], r["pct"]) for r in month["roles"]}["don"] == (3, 67)
         assert (await (await c.get("/api/insights", params={"period": "x"})).json())["period"] == "30"
         act = {x["date"]: x["n"] for x in month["active"]}
         assert len(month["active"]) == 30 and act[day(1).strftime("%d.%m")] == 3 and act[day(3).strftime("%d.%m")] == 0
+        assert act[day(5).strftime("%d.%m")] == 3 and act[day(6).strftime("%d.%m")] == 0  # Toshkent kuni
     run(s)
 
 
@@ -89,6 +93,37 @@ def test_dashboard_numbers():
     run(s)
 
 
+class Demoted(FakeBot):
+    """Hamma guruhda oddiy a'zo (adminligi olingan), gone dagilarda - boshqa holat."""
+    def __init__(self, gone):
+        super().__init__()
+        self.gone = gone
+
+    async def get_chat_member(self, chat_id, uid):
+        return SimpleNamespace(status=self.gone.get(chat_id, "member"))
+
+
+def test_home_opens_when_telegram_does_not_answer():
+    async def s(c):
+        class Silent(Demoted):
+            async def get_chat_member(self, chat_id, uid):
+                await asyncio.sleep(60)
+        await login(c, VIEWER)
+        await db.group_settings(CHAT - 13, "Jim")
+        await game(CHAT - 13, "town", [(USER, "tinch", "town", True)])
+        panel.BOT, panel._chat_cache, old, panel.TG_WAIT = Silent({}), {}, panel.TG_WAIT, 0.05
+        try:
+            async with db.Session.begin() as ss:
+                await ss.execute(update(db.Group).where(db.Group.chat_id == CHAT - 13).values(bot_ok=False))
+            r = await asyncio.wait_for(c.get("/api/dashboard"), 10)
+            assert r.status == 200 and "groups" not in {x["kind"] for x in (await r.json())["attention"]}
+        finally:
+            panel.TG_WAIT = old
+            async with db.Session.begin() as ss:
+                await ss.execute(update(db.Group).values(bot_ok=True))
+    run(s)
+
+
 def test_attention():
     async def s(c):
         async def items():
@@ -105,16 +140,21 @@ def test_attention():
             o = await db.create_card_order(USER, USER, 7)
             await db.move_card_order(o.id, "new", "paid", check_file="F", check_uid="attU")
             await db.group_settings(CHAT - 10, "Haydalgan")
-            await game(CHAT - 10, "town", [(USER, "tinch", "town", True)])
-            await db.group_settings(CHAT - 11, "O'yinsiz")  # bot chiqarilgan, lekin o'yin bo'lmagan - e'tibor shart emas
+            await db.group_settings(CHAT - 12, "Chiqarilgan")
+            for chat in (CHAT - 10, CHAT - 12):
+                await game(chat, "town", [(USER, "tinch", "town", True)])
+            await db.group_settings(CHAT - 11, "O'yinsiz")  # adminligi olingan, lekin o'yin bo'lmagan - e'tibor shart emas
+            panel.BOT, panel._chat_cache = Demoted({CHAT - 12: "left"}), {}
             async with db.Session.begin() as ss:
-                await ss.execute(update(db.Group).where(db.Group.chat_id.in_((CHAT - 10, CHAT - 11))).values(bot_ok=False))
+                await ss.execute(update(db.Group).where(db.Group.chat_id.in_((CHAT - 10, CHAT - 11, CHAT - 12))).values(bot_ok=False))
                 b = db.Broadcast(admin_id=OWNER, audience="users", text="<b>Muhim</b> xabar", status="interrupted", finished_at=db.now())
                 ss.add_all([b, db.Broadcast(admin_id=OWNER, audience="users", text="eski", status="interrupted",
                                             finished_at=db.now() - timedelta(hours=49))])
             config.BACKUP_DAY, config.BACKUP_HOUR = "2026-12-01", -1  # soatidan bir soat o'tgan, lekin kelmagan
             a = await items()
             assert a["receipts"]["n"] == 1 and a["groups"]["n"] == 1 and a["groups"]["items"] == [{"id": CHAT - 10, "title": "Haydalgan"}]
+            lost = await (await c.get("/api/groups", params={"rights": "lost"})).json()  # bosilganda aynan shular chiqadi
+            assert lost["total"] == a["groups"]["n"] and [g["chat_id"] for g in lost["items"]] == [CHAT - 10]
             assert a["broadcast"]["id"] == b.id and a["broadcast"]["text"] == "Muhim xabar" and a["backup"]["day"] == "2026-12-01"
             config.BACKUP_HOUR = 24  # hali vaqti kelmagan
             assert "backup" not in await items()

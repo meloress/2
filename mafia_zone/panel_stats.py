@@ -3,7 +3,7 @@ Pul va holatni o'zgartiradigan hamma narsa db.py da qoladi."""
 import re
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import case, func, literal, select, union, union_all
+from sqlalchemy import and_, case, func, literal, select, union, union_all
 
 from . import broadcast, config, db
 from .db import Broadcast, CardOrder, CrocRound, GamePlayer, GameRow, Group, Payment, Session, Transfer, User
@@ -29,8 +29,12 @@ def who(uid: int | None, names: dict[int, str]) -> dict | None:
 
 
 # ---------- bosh sahifa ----------
+def _utc(at: datetime) -> datetime:
+    return at.astimezone(timezone.utc)  # SQLite (sinov) mintaqani tashlab yuboradi
+
+
 def _since(col, since: datetime | None) -> tuple:
-    return (col >= since.astimezone(timezone.utc),) if since else ()  # SQLite (sinov) mintaqani tashlab yuboradi
+    return (col >= _utc(since),) if since else ()
 
 
 def _games(since: datetime | None = None) -> tuple:
@@ -48,19 +52,25 @@ async def numbers(since: datetime | None) -> dict:
                 "playing_groups": await s.scalar(select(func.count()).select_from(groups)), "croc": {"rounds": rounds, "guessed": guessed}}
 
 
-async def attention(perms) -> list[dict]:
-    """«E'tibor kerak»: faqat shu admin qila oladigan ishlar (guruhlar - hammaga)."""
-    out, t = [], db.now()
+async def demoted() -> list[dict]:
+    """Oxirgi 30 kunda o'ynagan, lekin bot admin bo'lmay qolgan (yoki chiqarilgan) guruhlar."""
+    played = select(GameRow.chat_id).where(*_games(db.now() - timedelta(days=30)))
+    async with Session() as s:
+        rows = (await s.execute(select(Group.chat_id, Group.title).where(Group.bot_ok.is_(False), Group.chat_id.in_(played)).order_by(Group.title))).all()
+    return [{"id": c, "title": n or str(c)} for c, n in rows]
+
+
+async def attention(perms, lost: list[dict]) -> list[dict]:
+    """«E'tibor kerak»: faqat shu admin qila oladigan ishlar (guruhlar - hammaga; lost - panel.lost_groups)."""
+    out = []
     async with Session() as s:
         if "payments" in perms and (n := await s.scalar(select(func.count()).select_from(CardOrder).where(CardOrder.status == "paid"))):
             out.append({"kind": "receipts", "n": n})
-        if "messages" in perms and (b := await s.scalar(select(Broadcast).where(
-                Broadcast.status == "interrupted", Broadcast.finished_at > t - broadcast.FRESH).order_by(Broadcast.id.desc()).limit(1))):
+        cut = await s.scalars(select(Broadcast).where(Broadcast.status == "interrupted").order_by(Broadcast.id.desc()).limit(5))
+        if "messages" in perms and (b := next(filter(broadcast.can_resume, cut), None)):
             out.append({"kind": "broadcast", "id": b.id, "text": broadcast.plain(b.text)[:80]})
-        rows = (await s.execute(select(Group.chat_id, Group.title).where(
-            Group.bot_ok.is_(False), Group.chat_id.in_(select(GameRow.chat_id).where(*_games(t - timedelta(days=30))))).order_by(Group.title))).all()
-    if rows:
-        out.append({"kind": "groups", "n": len(rows), "items": [{"id": c, "title": n or str(c)} for c, n in rows[:5]]})
+    if lost:
+        out.append({"kind": "groups", "n": len(lost), "items": lost[:5]})
     now = datetime.now(TZ)
     if "owner" in perms and now.hour >= config.BACKUP_HOUR + 1 and config.BACKUP_DAY != f"{now:%Y-%m-%d}":
         out.append({"kind": "backup", "day": config.BACKUP_DAY})
@@ -71,23 +81,20 @@ async def insights(since: datetime | None) -> dict:
     """Rollarning g'alaba foizi (💞 va ⚪⚫ o'yinlarida tomonlar boshqa - kirmaydi), o'yin boshlangan soatlar, 30 kunlik
     har kungi o'yinchilar. Toshkent vaqti; /testgame o'yinlari sanalmaydi."""
     real = GameRow.id.not_in(select(GamePlayer.game_id).where(GamePlayer.user_id >= FAKE_BASE))
-    first = today() - timedelta(days=29)
+    days = [today() - timedelta(days=i) for i in range(29, -1, -1)]
     async with Session() as s:
         roles = (await s.execute(select(GamePlayer.role, func.count(), func.sum(case((GamePlayer.won.is_(True), 1), else_=0)))
                                  .join(GameRow, GameRow.id == GamePlayer.game_id)
                                  .where(real, *_games(since), GameRow.winner.not_in(("couple", "oq", "qora"))).group_by(GamePlayer.role))).all()
         starts = list(await s.scalars(select(GameRow.started_at).where(real, *_games(since))))
-        played = (await s.execute(select(GameRow.started_at, GamePlayer.user_id).join(GameRow, GameRow.id == GamePlayer.game_id)
-                                  .where(real, *_games(first)))).all()
-    local = lambda at: db._aware(at).astimezone(TZ)
+        # har kuni nechta odam: bazaning o'zi sanaydi (o'n minglab qatorni Python o'qisa, bot shu payt to'xtab turadi)
+        one = lambda d: func.count(func.distinct(case((and_(*_since(GameRow.started_at, d), GameRow.started_at < _utc(d + timedelta(days=1))), GamePlayer.user_id))))
+        played = (await s.execute(select(*map(one, days)).join(GameRow, GameRow.id == GamePlayer.game_id).where(real, *_games(days[0])))).one()
     hours = [0] * 24
     for at in starts:
-        hours[local(at).hour] += 1
-    days: dict = {(first + timedelta(days=i)).strftime("%d.%m"): set() for i in range(30)}
-    for at, uid in played:
-        days[local(at).strftime("%d.%m")].add(uid)
+        hours[db._aware(at).astimezone(TZ).hour] += 1
     return {"roles": [{"code": r, "games": n, "wins": int(w), "pct": round(100 * int(w) / n)} for r, n, w in roles],
-            "hours": hours, "games": len(starts), "active": [{"date": d, "n": len(u)} for d, u in days.items()]}
+            "hours": hours, "games": len(starts), "active": [{"date": f"{d:%d.%m}", "n": n} for d, n in zip(days, played)]}
 
 
 # ---------- to'lovlar: karta buyurtmalari (so'm) va Telegram Stars ----------

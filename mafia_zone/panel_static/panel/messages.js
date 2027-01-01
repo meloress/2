@@ -38,7 +38,7 @@ export function compose() {
   if (!can("messages")) return history();
   const p = page({ key: "messages", sub: "Yuborishdan oldin qanday ko'rinishini ko'rasiz.", tabs: TABS });
   const to = h("div"), view = h("div"), sendBox = h("div", { class: "stack tight" }), wrap = h("div", { class: "compose" });
-  let info = null;
+  let info = null, taken = false; // taken - boshqa xabar ketyapti: navbat bitta
   const limit = () => (D.file ? 1024 : 4096), one = () => D.kind === "one", total = () => (one() ? (D.to ? 1 : 0) : info ? info.counts[D.kind] : 0);
 
   // 1. kimga
@@ -62,7 +62,7 @@ export function compose() {
   const wrapSel = (open, close) => { const a = area.selectionStart, b = area.selectionEnd, v = area.value; area.value = D.text = v.slice(0, a) + open + v.slice(a, b) + close + v.slice(b); area.focus(); area.setSelectionRange(a + open.length, b + open.length); drawView(); };
   const mark = (label, name, open, close) => h("button", { type: "button", title: name, "aria-label": name, onclick: () => wrapSel(open, close) }, label);
   const addLink = async () => {
-    const href = await sure({ title: "Havola qo'shish", ask: ["Manzil", "https://t.me/kanal"], need: true, ok: "Qo'shish" });
+    const href = await sure({ title: "Havola qo'shish", ask: ["Manzil", "https://t.me/kanal", 512], need: true, ok: "Qo'shish" });
     if (href === null) return;
     if (!LINK.test(href)) { toast("Havola https:// yoki tg:// bilan boshlansin", "bad"); return; }
     wrapSel(`<a href="${href}">`, "</a>");
@@ -113,7 +113,8 @@ export function compose() {
 
   // 4. vaqti va yuborish
   function drawSend() {
-    const taken = info && info.running !== null && !one() && !D.later, n = total();
+    const n = total();
+    taken = !!info && info.running !== null && !one() && !D.later;
     const local = (ms) => `${dayKey(ms)}T${time(ms)}`;
     const word = h("span"), go_ = btn(word, send, "main wide", "send");
     const sync = () => { // vaqt yozilayotganda maydonning o'zi qayta chizilmaydi: kursor joyida qoladi
@@ -143,12 +144,13 @@ export function compose() {
   add(p.body, wrap);
   drawTo(); drawPhoto(); drawLinks(); drawView(); drawSend();
   const view_ = S.view;
-  const refresh = async () => { try { info = await api("/api/broadcast"); } catch (e) { toast(e.message, "bad"); return; } if (view_ !== S.view) return; for (const k of Object.keys(AUD)) ends[k].textContent = fmt(info.counts[k]); drawSend(); };
+  const refresh = async (quiet) => { try { info = await api("/api/broadcast"); } catch (e) { if (!quiet) toast(e.message, "bad"); return; } if (view_ !== S.view) return; for (const k of Object.keys(AUD)) ends[k].textContent = fmt(info.counts[k]); drawSend(); };
   const ask = query({ to: "" }).st.to; // odam yoki guruh sahifasidagi "Xabar yozish"
   if (/^-?\d+$/.test(ask) && !(D.to && String(D.to.id) === ask)) {
     D.kind = "one"; D.to = { id: Number(ask), name: ask }; drawTo();
     api(ask.startsWith("-") ? `/api/groups/${ask}` : `/api/users/${ask}`).then((x) => { if (D.to && String(D.to.id) === ask) { D.to.name = x.title || x.name || ask; if (view_ === S.view) drawTo(); } }, (e) => { if (view_ === S.view) { toast(e.message, "bad"); pickOne(null); } });
   }
+  every(5000, () => { if (taken) refresh(true); }); // boshqasi tugagach «Yuborish» o'zi ochiladi
   return refresh();
 }
 
@@ -168,7 +170,7 @@ export function history() {
   function cast(b, d) {
     const back = d.running === b.id && d.job === "recall", tried = b.sent + b.blocked + b.failed, groups = b.audience === "groups" || (b.to && b.to.id < 0), part = (x) => ({ "flex-grow": x });
     const acts = !can("messages") ? [] : [
-      b.status === "running" ? btn("To'xtatish", act(`/api/broadcast/${b.id}/cancel`, { title: "Yuborishni to'xtatish", text: `Hali ${people(b.total - tried, groups)} ketmagan, ularga bormaydi. Borganlari o'z joyida qoladi.`, ok: "To'xtatish", bad: true }, "To'xtatilyapti"), "quiet") : null,
+      b.status === "running" || b.can_resume ? btn("To'xtatish", act(`/api/broadcast/${b.id}/cancel`, { title: "Yuborishni to'xtatish", text: `Hali ${people(Math.max(0, b.total - tried), groups)} ketmagan, ularga bormaydi. Borganlari o'z joyida qoladi.`, ok: "To'xtatish", bad: true }, b.can_resume ? "To'xtatildi" : "To'xtatilyapti"), "quiet") : null,
       b.status === "scheduled" ? btn("Bekor qilish", act(`/api/broadcast/${b.id}/cancel`, { title: "Belgilangan xabarni bekor qilish", text: `${dayName(b.send_at)}, ${time(b.send_at)} da hech kimga bormaydi.`, ok: "Bekor qilish", bad: true }, "Bekor qilindi"), "quiet") : null,
       b.can_resume ? btn("Davom ettirish", act(`/api/broadcast/${b.id}/resume`, { title: "Yuborishni davom ettirish", text: `Qolgan ${people(Math.max(0, b.total - tried), groups)} boradi. Olganlarga ikkinchi marta bormaydi.`, ok: "Davom ettirish" }, "Davom etyapti"), "main") : null,
       b.can_recall && !back ? btn("Qaytarib olish", act(`/api/broadcast/${b.id}/recall`, { title: "Xabarni qaytarib olish", text: `Xabar ${people(b.sent - b.recalled, groups)} borgan: hammasidan o'chiriladi. Ko'rib ulgurganlar bo'lishi mumkin.`, ok: "Hammadan o'chirish", bad: true }, "O'chirilyapti"), "quiet") : null].filter(Boolean);
@@ -177,6 +179,7 @@ export function history() {
       b.to ? null : h("ul", { class: "legend" }, b.status === "scheduled" ? h("li", null, `${people(b.total, groups)} boradi`) : [["ok", "yetib bordi", b.sent], ["off", "botni bloklagan", b.blocked], ["no", "xato", b.failed]].map(([c, t, v]) => h("li", null, h("i", { class: `dot ${c}` }), `${t}: `, h("b", { text: fmt(v) }))), b.recalled ? h("li", null, "o'chirildi: ", h("b", { text: fmt(b.recalled) })) : null),
       h("p", { class: "castinfo" }, b.to ? [person1(b.to), ", "] : `${AUD[b.audience][0]}, `, b.status === "scheduled" ? `${dayName(b.send_at)}, ${time(b.send_at)} da ketadi` : h("time", { title: stamp(b.created_at), text: ago(b.send_at || b.created_at) }), ", yozgan: ", who(b.admin.name)),
       h("details", { class: "fold", open: open.has(b.id), ontoggle: (e) => { if (e.target.open) open.add(b.id); else open.delete(b.id); } }, h("summary", { text: "Xabarning o'zi" }), bubble({ ...b, at: b.send_at || b.created_at })),
+      b.recalled && b.can_recall && !back ? note("Hammadan o'chmay qoldi (internet uzilgan bo'lishi mumkin): «Qaytarib olish»ni yana bosing.", "hot") : null,
       acts.length ? h("div", { class: "pair left" }, acts) : null);
   }
   every(2500, () => { n += 1; if (live || n % 8 === 0) run(true); });

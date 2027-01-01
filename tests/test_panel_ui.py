@@ -79,6 +79,26 @@ def test_js_modules_import_what_exists():
             assert {x.strip() for x in names.split(",")} <= gives[file], (name, file)
 
 
+def test_dialog_has_no_two_buttons_with_one_name():
+    """Oynadan chiqish tugmasi amalning nomi bilan adashmasin: [Bekor qilish] [Bekor qilish] bo'lib qolgan edi."""
+    leave = re.search(r'text: "([^"]+)", onclick: \(\) => d\.close\(\)', JS["ui.js"])[1].lower()
+    said = [x.lower() for part in re.findall(r"\b(?:ok|title): ([^,}]*)", ALL) for x in re.findall(r'"([^"]+)"', part)]
+    assert len(said) > 40 and not [x for x in said if leave in x]
+
+
+def test_names_are_cleaned_before_a_sentence():
+    """Ism gapga faqat who() yoki clean() orqali kiradi: undagi yashirin belgi (U+202E) gapning qolganini teskari qilib qo'yardi."""
+    raw = re.findall(r"\$\{[^{}]*\b(?:u|g|a|x|l|o|ban|host|admin|payer|target|other)\.(?:full_name|name|title|nickname|admin)\b[^{}]*\}", ALL)
+    assert not [x for x in raw if "clean(" not in x]
+    assert not re.findall(r"text: (?:\w+ \? )?(?:u|g|a|x|S\.me)\.(?:name|title|nickname)\b", ALL)
+
+
+def test_link_is_never_cut_silently():
+    """Maydon havolani server chegarasidan (500) oldin kesib qo'ysa, hammaga buzuq havola ketardi."""
+    limits = [int(x) for x in re.findall(r'ask: \["Manzil", "[^"]*", (\d+)\]|maxlength: (\d+), inputmode: "url"', JS["messages.js"]) for x in x if x]
+    assert len(limits) == 2 and min(limits) > len("https://") + 500
+
+
 @pytest.mark.skipif(not shutil.which("node"), reason="node yo'q")
 def test_js_syntax():
     for name, src in JS.items():

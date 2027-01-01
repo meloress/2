@@ -1,6 +1,8 @@
+import asyncio
 import os
 import re
 import tempfile
+import time
 
 # Testlar hech qachon haqiqiy mafia.db ga tegmasin
 os.environ["DATABASE_URL"] = "sqlite+aiosqlite:///" + os.path.join(tempfile.mkdtemp(), "test.db")
@@ -16,6 +18,32 @@ def server_is_postgres(conn, stmt, *_):
     """SQLite songa True qo'shaveradi, serverdagi Postgres esa rad etadi: bunday so'rov shu yerda yiqilsin."""
     if getattr(stmt, "is_dml", False):
         assert not re.search(r"[-+*/] \$\d+::BOOLEAN", str(stmt.compile(dialect=asyncpg.dialect()))), stmt
+
+
+_run = asyncio.run
+
+
+def run(main, **kw):
+    """Hamma testga bitta engine, har testga esa yangi event loop. Loop fon ishi bazani o'qiyotganda yopilsa, ulanishi
+    o'qish qulfi bilan qolardi (keyingi testlar: "database is locked"), ulanish kutgan navbat esa eski loop'ga bog'lanib
+    qolardi. Shuning uchun bazadagi ish tugashi kutiladi, keyin fon ishlari to'xtatiladi va ulanishlar yopiladi."""
+    async def go():
+        from mafia_zone import db
+        try:
+            return await main
+        finally:
+            end = time.monotonic() + 30
+            while db.engine.pool.checkedout() and time.monotonic() < end:
+                await asyncio.sleep(0.01)
+            rest = asyncio.all_tasks() - {asyncio.current_task()}
+            for t in rest:
+                t.cancel()
+            await asyncio.gather(*rest, return_exceptions=True)
+            await db.engine.dispose()
+    return _run(go(), **kw)
+
+
+asyncio.run = run
 
 
 @pytest.fixture(autouse=True)

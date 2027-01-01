@@ -441,8 +441,12 @@ async def api_dashboard(req: web.Request) -> web.Response:
         teams[team_of(w)] += n
     entries, _ = await db.get_log(0, 6, skip="login")  # panel har ochilganda yoziladi - qilingan ishlar ko'rinmay qolardi
     live = await live_games()
+    try:
+        lost = await asyncio.wait_for(lost_groups(), TG_WAIT)
+    except TimeoutError:  # Telegram sekin: javob berganlari eslab qolindi, keyingi yangilanishda chiqadi
+        lost = []
     return ok({**d, **await panel_stats.numbers(since), "period": period, "teams": teams, "live": live[:8], "live_count": len(live),
-               "playing": len(runner.PLAYING), "log": entries, "attention": await panel_stats.attention(req["perms"]),
+               "playing": len(runner.PLAYING), "log": entries, "attention": await panel_stats.attention(req["perms"], lost),
                "chart": [{"date": k.strftime("%d.%m"), "games": games[k], "users": users[k]} for k in days]})
 
 
@@ -569,6 +573,8 @@ async def api_item(req: web.Request) -> web.Response:
     delta = as_int(d.get("delta"), -1000, 1000, "Miqdor")
     await need_user(uid)
     qty = await db.item_qty(uid, item, delta)
+    if qty is None:
+        raise Bad("Buyum yetmaydi: odam ishlatib qo'ygan bo'lishi mumkin")
     await audit(req, "item", uid, f"{item} {delta:+d} -> {qty}")
     return ok({"qty": qty})
 
@@ -713,6 +719,25 @@ async def chat_info(chat_id: int) -> dict:
     return info
 
 
+async def infos_of(chats: list[int]) -> list[dict]:
+    """chat_info ko'p guruh uchun: Telegramga bir vaqtda ko'pi bilan 10 ta so'rov."""
+    gate = asyncio.Semaphore(10)
+
+    async def one(chat):
+        async with gate:
+            return await chat_info(chat)
+    return await asyncio.gather(*map(one, chats))
+
+
+TG_WAIT = 3  # s: bosh sahifa Telegram javobini bundan ortiq kutmaydi
+
+
+async def lost_groups() -> list[dict]:
+    """O'ynaydigan, bot esa a'zo bo'lsa ham admin emas: bosh sahifadagi son ham, bosilganda ochiladigan ro'yxat ham shu."""
+    rows = await panel_stats.demoted()
+    return [g for g, i in zip(rows, await infos_of([g["id"] for g in rows])) if i["rights"] == "member"]
+
+
 RIGHTS_FILTER = {"bad": ("partial", "member"), "none": ("none",)}
 
 
@@ -721,21 +746,19 @@ async def api_groups(req: web.Request) -> web.Response:
     sort = req.query.get("sort", "week")
     if sort not in ("week", "total", "new"):
         sort = "week"
-    page, rights = page_arg(req), RIGHTS_FILTER.get(req.query.get("rights", ""))
-    if rights:  # huquq faqat Telegramda: hamma guruh tekshiriladi (chat_info 10 daqiqa eslab qoladi)
+    page, rights = page_arg(req), req.query.get("rights", "")
+    if rights in RIGHTS_FILTER or rights == "lost":  # huquq faqat Telegramda: hamma guruh tekshiriladi (chat_info 10 daqiqa eslab qoladi)
         # ponytail: bir necha yuz guruhga yetadi; minglab bo'lsa - huquqni my_chat_member da bazaga yozish kerak
         rows, _ = await db.groups_page(q, sort, 0, 10 ** 6)
-        gate = asyncio.Semaphore(10)
-
-        async def info_of(g):
-            async with gate:
-                return await chat_info(g["chat_id"])
-        infos = await asyncio.gather(*map(info_of, rows))
-        rows = [g for g, i in zip(rows, infos) if i["rights"] in rights]
+        if rights == "lost":
+            lost = {g["id"] for g in await lost_groups()}
+            rows = [g for g in rows if g["chat_id"] in lost]
+        else:
+            rows = [g for g, i in zip(rows, await infos_of([g["chat_id"] for g in rows])) if i["rights"] in RIGHTS_FILTER[rights]]
         total, rows = len(rows), rows[page * 20:(page + 1) * 20]
     else:
         rows, total = await db.groups_page(q, sort, page)
-    infos = await asyncio.gather(*(chat_info(g["chat_id"]) for g in rows))
+    infos = await infos_of([g["chat_id"] for g in rows])
     live = {g["chat_id"] for g in await live_games()}
     for g, info in zip(rows, infos):
         g.update(info, live=g["chat_id"] in live)
@@ -1020,7 +1043,7 @@ def clean_card(d, label: str) -> dict | None:
     """Paneldan kelgan karta. Hammasi bo'sh - None (karta o'chiriladi). Raqam/ism/telefon tekshiriladi."""
     if not isinstance(d, dict):
         raise Bad(f"{label}: noto'g'ri ma'lumot")
-    n = "".join(c for c in str(d.get("n") or "") if c.isdigit())
+    n = "".join(c for c in str(d.get("n") or "") if c.isdecimal())
     o, b, k = _plain(d.get("o"), 40), _plain(d.get("b"), 30), _plain(d.get("k"), 16)
     t = re.sub(r"[\s()-]", "", str(d.get("t") or ""))
     if not (n or o or b or t):
@@ -1122,7 +1145,7 @@ async def api_test_chats_save(req: web.Request) -> web.Response:
     if not isinstance(raw, str) or len(raw) > 500:
         raise Bad("Guruh id'lari noto'g'ri")
     parts = [x.strip() for x in raw.replace(",", "\n").split("\n") if x.strip()]
-    if any(not x.startswith("-") or not x[1:].isdigit() for x in parts):
+    if any(not x.startswith("-") or not x[1:].isdecimal() for x in parts):
         raise Bad("Guruh id'si minus bilan boshlanadigan son bo'ladi, masalan -1001234567890")
     chats = sorted({int(x) for x in parts})
     if len(chats) > TEST_CHATS_MAX:
@@ -1225,17 +1248,22 @@ async def api_admin_add(req: web.Request) -> web.Response:
             raise Bad("Ruxsatlar noto'g'ri")
         perms = None if set(perms) == PRESETS[role] else sorted(set(perms))
     u = await db.user_by_username(who) if who.startswith("@") else (
-        await db.get_user(int(who)) if who.isdigit() and len(who) < 19 else None)
+        await db.get_user(int(who)) if who.isdecimal() and len(who) < 19 else None)
     if not u:
         raise Bad("Foydalanuvchi topilmadi. U avval botga /start yozgan bo'lishi kerak.")
     if u.telegram_id in config.ADMIN_IDS:
         raise Bad("Bu bosh admin: uning rolini faqat ADMIN_IDS orqali o'zgartirish mumkin")
     await db.set_admin(u.telegram_id, role, req["uid"], perms)
     _roles_cache.pop(u.telegram_id, None)
+    stopped = 0 if "messages" in effective(role, perms) else await broadcast.cancel_of(u.telegram_id)
     if BOT:
         await set_menu(BOT, u.telegram_id, True)
-    await audit(req, "admin_set", u.telegram_id, role if perms is None else f"{role}: {', '.join(perms) or 'hech narsa'}")
-    return ok(await _admins_view())
+    await audit(req, "admin_set", u.telegram_id, (role if perms is None else f"{role}: {', '.join(perms) or 'hech narsa'}") + _stopped(stopped))
+    return ok({**await _admins_view(), "stopped": stopped})
+
+
+def _stopped(n: int) -> str:
+    return f"; kutayotgan {n} ta xabari bekor qilindi" if n else ""
 
 
 async def api_admin_remove(req: web.Request) -> web.Response:
@@ -1246,10 +1274,11 @@ async def api_admin_remove(req: web.Request) -> web.Response:
     if not await db.remove_admin(uid):
         raise NotFound("Admin topilmadi")
     _roles_cache.pop(uid, None)
+    stopped = await broadcast.cancel_of(uid)
     if BOT:
         await set_menu(BOT, uid, False)
-    await audit(req, "admin_remove", uid)
-    return ok(await _admins_view())
+    await audit(req, "admin_remove", uid, _stopped(stopped).removeprefix("; "))
+    return ok({**await _admins_view(), "stopped": stopped})
 
 
 async def api_log(req: web.Request) -> web.Response:

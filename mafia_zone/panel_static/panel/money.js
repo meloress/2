@@ -65,7 +65,7 @@ export function receipt(id) {
     const decide = async (b, decision, ok) => {
       if (ok === null) return;
       await busy(b, async () => {
-        const r = await api(`/api/payments/${id}`, { json: { decision } });
+        const r = await api(`/api/payments/${id}`, { json: { decision } }).catch((e) => { if (e.status === 400) S.render(); throw e; }); // boshqa admin ulgurgan: sahifa haqiqiy holatni ko'rsatsin
         toast(decision === "1" ? `Tasdiqlandi: ${what(o)} berildi` : "Rad etildi, odamga sababi yozildi");
         if (r.next) go(`/payments/${r.next}`, { replace: true }); else go("/payments", { replace: true });
       });

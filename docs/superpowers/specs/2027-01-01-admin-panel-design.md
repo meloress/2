@@ -121,3 +121,40 @@ tugma, jonli ko'rinish, o'zimga sinov, to'xtatish, tarix) · jonli o'yin rollari
 filtri, saralash, guruh sahifasi (egasi, havola, huquq, a'zolar, o'yinlar, TOP o'rni, top o'yinchilar, ulushlar, donatlar),
 sozlamalar, guruhdan chiqish · mukofotlar, narxlar, sotuvdan olish, olmosli narxlar, 29 rol narxi, kartalar, para
 qulfi, so'kinish so'zlari, sinov guruhlari, Sirli so'z so'zlari, adminlar, jurnal (kirish qurilmasi nomi bilan).
+
+## Ish davomida qabul qilingan qarorlar
+Rejada aniq yozilmagan joylar. Har birida: nima, nega, buning narxi.
+
+**Xabarlar**
+- Vaqti belgilangan xabar 1 daqiqagacha kechikib ketadi: alohida tsikl o'rniga daqiqalik umumiy tsikl bor.
+- Har bir odam yuborishdan **oldin** yozib qo'yiladi. Bot aynan shu soniyada o'chsa, o'sha bitta odam «xato» bo'lib qoladi:
+  unga ikkinchi marta bormaydi, borgan bo'lsa qaytarib ham olinmaydi. Internet xatosida ham qayta urinilmaydi: ikki marta
+  borgandan ko'ra yaxshi.
+- Eski versiya yuborgan xabarlar davom ettirilmaydi va qaytarib olinmaydi: kimga borgani yozilmagan.
+- Qaytarib olish boshlangan xabar boshqa davom ettirilmaydi. O'chmay qolganlari bo'lsa, tugma yana bosiladi.
+- Adminlikdan (yoki «Xabarlar» huquqidan) ayrilgan odamning kutayotgan xabarlari bekor bo'ladi; ketayotgani tugaydi yoki
+  qo'lda to'xtatiladi.
+- Rasm avval adminning o'z chatiga yuklanadi: hammaga shu faylning o'zi ketadi. Belgilangan xabarda nusxasi adminda qoladi.
+- Guruhlarga tarqatma guruhning daqiqalik hisobiga kirmaydi (oldingidek): guruhda o'yin bo'lsa bitta xabar qo'shiladi, xolos.
+
+**Huquqlar**
+- Jurnal va xabarlar tarixini hamma admin ko'radi; «To'lovlar» huquqi yo'qlarga menyuda ham chiqmaydi.
+- Menejer do'stiga pul bera oladi (jurnalda qoladi), o'ziga bera olmaydi. Nickname o'chirish «Bloklash» huquqiga kiradi.
+- Huquq 15 soniya eslab turiladi: olib qo'yilgani ko'pi bilan shuncha vaqtda kuchdan qoladi.
+- Jonli rollarni ko'rish bitta o'yinda har admin uchun bir marta yoziladi. O'yinda o'zi o'tirgan admin ham rollarni ko'ra oladi
+  (oldingidek); kerak bo'lsa buni taqiqlash mumkin.
+
+**Ko'rinish**
+- «Guruhlar» Jonli o'yinlardan ochiladi. Kirishlar bosh sahifadagi «Oxirgi amallar»da yo'q, Jurnalda bor.
+- Oynalarda qaytish tugmasi doim «Orqaga»: «Bekor qilish» bu yerda amal nomi.
+- Saqlanmagan o'zgarishlar xotirada turadi: yopishda ogohlantiradi, baribir yopilsa yo'qoladi.
+- Bosh sahifadagi «guruhda bot admin emas» qatoriga bot butunlay chiqarilgan guruhlar kirmaydi (ular «Chiqarilgan» filtrida);
+  Telegram javobi ko'pi bilan 3 soniya kutiladi, ulgurmasa keyingi yangilanishda chiqadi.
+- O'yin tahlilida 💞 va ⚪⚫ o'yinlari soatlarga kiradi, rollar foiziga kirmaydi.
+- «Huquqi kam» filtri har guruhni Telegramdan so'raydi (10 daqiqa eslab qoladi): bir necha yuz guruhga yetadi.
+
+**Ma'lumot**
+- Karta raqami nazorat raqami bilan tekshirilmaydi: tasdiqlash oynasi to'liq raqamni ko'rsatadi.
+- Baza saqlay olmaydigan belgi (NUL, buzuq emoji) bo'lsa, amal bajarilmaydi: aks holda pul o'zgarib, jurnali yozilmay qolardi.
+- Ikki admin bitta guruh sozlamasini bir vaqtda o'zgartirsa, oxirgi bosgani qoladi.
+- Eski versiyaga qaytilsa: Menejer va Kassir panelga kira olmaydi, vaqtinchalik blok o'zi ochilmaydi.

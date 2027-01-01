@@ -101,6 +101,8 @@ h3 { font-size: 15.5px; line-height: 1.3; font-weight: 600; }
 .band:not(.slim):has(.fig) .sub { max-width: calc(100% - 158px); }
 .band > .fig { position: absolute; z-index: 0; right: -4px; bottom: 0; height: 172px; width: auto; }
 .band > .kun, .band > .tun { right: -1px; height: 186px; }
+.band > .fig { --cut: 8%; -webkit-mask: linear-gradient(90deg, #0000, #000 var(--cut)); mask: linear-gradient(90deg, #0000, #000 var(--cut)); } /* rasmning to'g'ri kesilgan cheti bilinmaydi */
+.band > .kun, .band > .tun { --cut: 30%; }
 .band:has(.kun, .tun) { --room: 208px; }
 .band > .qorovul { right: -24px; height: 156px; }
 .slim { min-height: 0; padding-bottom: 16px; }
@@ -242,6 +244,10 @@ input[role="switch"]:disabled { opacity: .55; }
 .stepper button:disabled { opacity: .45; }
 .stepper output { min-width: 42px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
 .stepper.wide output { min-width: 96px; }
+.opt.time { flex-wrap: wrap; }
+.opt.time > span:first-child { flex: 1 1 170px; }
+.opt.time > .stepper { flex: 1 1 270px; }
+.opt.time select { flex: 1; min-width: 0; min-height: 44px; padding-block: 8px; font-weight: 600; }
 .row.item { min-height: 62px; }
 .rows > .item::before { left: 16px; }
 details > summary { cursor: pointer; list-style: none; }
@@ -258,6 +264,7 @@ details > summary::-webkit-details-marker { display: none; }
 .num b { font-size: 27px; line-height: 1.2; font-weight: 700; overflow-wrap: anywhere; }
 .duo { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 26px 32px; }
 .duo.tight { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.duo.tight select { padding-right: 32px; background-position: right 8px center; }
 .chart { position: relative; }
 .cols { display: flex; align-items: flex-end; height: 138px; padding-top: 24px; border-bottom: 1.5px solid var(--line); touch-action: pan-y; cursor: crosshair; }
 .cols li { flex: 1; display: flex; align-items: flex-end; justify-content: center; height: 100%; padding: 0 1px; }
@@ -413,10 +420,13 @@ dialog::backdrop { background: rgb(18 6 8 / .62); }
 .box .tgchat { max-height: 46dvh; overflow: auto; }
 .diff { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .diff th, .diff td { padding: 9px 0; border-top: 1px solid var(--line); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
-.diff th { padding-right: 12px; color: var(--dim); font-weight: 400; }
+.diff th { padding-right: 12px; color: var(--dim); font-weight: 400; overflow-wrap: normal; }
 .diff td { padding-right: 10px; color: var(--dim); text-decoration: line-through; }
 .diff td:empty { width: 0; padding: 0; }
 .diff .to { padding-right: 0; color: var(--text); font-weight: 700; text-align: right; text-decoration: none; }
+.diff tr:has(small) { display: grid; grid-template-columns: auto 1fr; } /* karta: nomi tepada, raqami bitta qatorga sig'adi */
+.diff tr:has(small) th { grid-column: 1 / -1; padding-bottom: 0; }
+.diff tr:has(small) td { padding-top: 2px; border-top: 0; }
 .saver { position: sticky; z-index: 8; bottom: calc(74px + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 4px; margin: 0 8px; padding: 7px 7px 7px 16px; border-radius: 16px; background: var(--text); color: var(--sheet); font-weight: 600; animation: rise .2s cubic-bezier(.2, .8, .3, 1); }
 .saver span { flex: 1; }
 .saver .main { background: var(--sheet); color: var(--text); }
@@ -436,6 +446,7 @@ dialog::backdrop { background: rgb(18 6 8 / .62); }
 
 /* ---------- keng ekran ---------- */
 @media (min-width: 640px) {
+  .opt.time > .stepper { flex: 0 0 290px; }
   dialog { margin: auto; border-radius: 22px; }
   .box { padding: 26px; }
   .filters { grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -480,7 +491,9 @@ dialog::backdrop { background: rgb(18 6 8 / .62); }
   .big .wide { display: block; }
   .big .narrow { display: none; }
   .band > .fig, .band > .qorovul { right: clamp(24px, 6vw, 110px); height: 226px; }
+  .band > .fig:not(.kun, .tun) { -webkit-mask: linear-gradient(90deg, #0000, #000 8%, #000 92%, #0000); mask: linear-gradient(90deg, #0000, #000 8%, #000 92%, #0000); }
   .band > .kun, .band > .tun { right: 0; height: 250px; }
+  .band:has(.logo) { padding-top: 34px; }
   .band:not(.slim):has(.fig) .sub { max-width: 520px; }
   .sub { font-size: 17px; }
   .name { font-size: 34px; }

@@ -1,5 +1,6 @@
 """/send: o'tkazish va tarqatish. Pul hech qachon yo'qolmasin, ikki marta berilmasin."""
 import asyncio
+import sqlite3
 from datetime import timedelta
 from types import SimpleNamespace
 
@@ -279,6 +280,32 @@ def test_concurrent_buys_and_new_users():
         assert await db.get_user(BASE + 900)
         await asyncio.gather(*(db.group_settings(-424242, "g") for _ in range(10)))
     run(t())
+
+
+def test_one_test_leaves_nothing_in_the_database_for_the_next():
+    """Test tugab event loop yopilganda fon ishi bazani o'qiyotgan bo'lsa ham baza qulfda qolmaydi, ulanish kutgan
+    navbat esa keyingi testning loop'ida ham ishlaydi (conftest.run)."""
+    from sqlalchemy import text
+    slow = text("SELECT name, (WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n LIMIT 400000)"
+                " SELECT count(*) FROM n) FROM sqlite_master")
+
+    async def read(q):
+        async with db.Session() as s:
+            await s.execute(q)
+
+    async def cut():
+        await db.init()
+        asyncio.create_task(read(slow))
+        await asyncio.sleep(0.03)  # o'qish boshlandi, birinchi qator hali kelmadi
+
+    async def crowd():
+        await asyncio.gather(*(read(text("SELECT 1")) for _ in range(40)))  # ulanishlar yetmaydi: navbat kutiladi
+    asyncio.run(cut())
+    con = sqlite3.connect(db.engine.url.database, timeout=0)
+    con.execute("BEGIN EXCLUSIVE")  # kimdir hali o'qiyotgan bo'lsa: database is locked
+    con.close()
+    for _ in range(2):
+        asyncio.run(crowd())
 
 
 def test_begin_allowed_for_admins_and_opener():

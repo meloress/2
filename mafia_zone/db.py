@@ -593,7 +593,7 @@ COLUMNS = [("users", "last_seen", "TIMESTAMP WITH TIME ZONE"), ("users", "leave_
            ("groups", "bot_ok", "BOOLEAN NOT NULL DEFAULT TRUE"),
            ("panel_admins", "perms", "JSONB"), ("users", "ban_until", "TIMESTAMP WITH TIME ZONE"),
            ("broadcasts", "media", "VARCHAR(256)"), ("broadcasts", "send_at", "TIMESTAMP WITH TIME ZONE"),
-           ("broadcasts", "recalled", "INTEGER NOT NULL DEFAULT 0")]
+           ("broadcasts", "recalled", "INTEGER")]
 
 
 def _migrate(conn) -> None:
@@ -1174,13 +1174,15 @@ async def inventory(uid: int) -> list[Inventory]:
         return list((await s.scalars(select(Inventory).where(Inventory.user_id == uid, Inventory.qty >= 0))).all())
 
 
-async def _add_item(s, uid: int, item: str, n: int) -> None:
-    """Atomar: qty = qty + n (manfiyga tushmaydi)."""
+async def _add_item(s, uid: int, item: str, n: int) -> bool:
+    """Atomar: qty = qty + n. False - yetmaydi (manfiyga tushmaydi), hech narsa o'zgarmadi."""
     r = await s.execute(update(Inventory).where(Inventory.user_id == uid, Inventory.item == item,
                                                 Inventory.qty + n >= 0).values(qty=Inventory.qty + n))
     if r.rowcount == 0 and n > 0 and not await s.get(Inventory, (uid, item)):
         s.add(Inventory(user_id=uid, item=item, qty=n, enabled=True))
         await s.flush()
+        return True
+    return r.rowcount == 1
 
 
 def gem_price(item: str) -> int | None:
@@ -1492,12 +1494,12 @@ class Broadcast(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     media: Mapped[str | None] = mapped_column(String(256))  # "photo:<file_id>" yoki "copy:<chat>:<xabar>" (botdagi /broadcast)
     send_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # belgilangan vaqt; None - darhol yuborilgan
-    recalled: Mapped[int] = mapped_column(Integer, default=0)  # qaytarib olingan (o'chirilgan) xabarlar soni
+    recalled: Mapped[int | None] = mapped_column(Integer, default=0)  # qaytarib olingan (o'chirilgan) xabarlar soni; None - eski versiya yuborgan (broadcast_msgs da qatorlari yo'q)
 
 
 class BroadcastMsg(Base):
     """Kimga urinib ko'rilgan: davom ettirishda ikki marta bormasin, 48 soat ichida qaytarib olish uchun.
-    msg_id: > 0 - yetdi, 0 - botni bloklagan, -1 - xato. 3 kundan keyin tozalanadi (broadcast.tick)."""
+    msg_id: > 0 - yetdi, 0 - botni bloklagan, -1 - xato yoki javobi kelmagan. 3 kundan keyin tozalanadi (broadcast.tick)."""
     __tablename__ = "broadcast_msgs"
     bid: Mapped[int] = mapped_column(Integer, primary_key=True)
     chat_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
@@ -1644,7 +1646,7 @@ async def get_log(page: int, size: int = 20, admin: int | None = None, action: s
                                 .outerjoin(User, User.telegram_id == AdminLog.admin_id).where(*w)
                                 .order_by(AdminLog.id.desc()).offset(page * size).limit(size))).all()
         on = {r.id: int(r.target) for r, _ in rows if not r.action.startswith(("broadcast", "payment"))
-              and r.target.removeprefix("-").isdigit() and len(r.target) < 19}
+              and r.target.removeprefix("-").isdecimal() and len(r.target) < 19}
         names = dict((await s.execute(select(User.telegram_id, User.full_name).where(User.telegram_id.in_(on.values())))).all())
         names |= dict((await s.execute(select(Group.chat_id, Group.title).where(Group.chat_id.in_(on.values())))).all())
     return [{"id": r.id, "at": _aware(r.at).isoformat(), "admin_id": r.admin_id,
@@ -1705,8 +1707,8 @@ def _search(q: str, cols, id_col, signed: bool = False):
     for c in cols:
         part = func.lower(func.coalesce(c, "")).like(f"%{esc}%", escape="\\")
         cond = part if cond is None else cond | part
-    digits = q.lstrip("-") if signed else q
-    if digits.isdigit() and len(digits) < 19:
+    digits = q.removeprefix("-") if signed else q
+    if digits.isdecimal() and len(digits) < 19:
         cond = (id_col == int(q)) | cond
     return cond
 
@@ -1749,11 +1751,12 @@ async def change_balance(uid: int, currency: str, delta: int) -> int | None:
         return int(await s.scalar(select(col).where(User.telegram_id == uid)))
 
 
-async def item_qty(uid: int, item: str, delta: int) -> int:
+async def item_qty(uid: int, item: str, delta: int) -> int | None:
+    """Yangi soni; None - yetmaydi, o'zgarmadi."""
     async with Session.begin() as s:
-        await _add_item(s, uid, item, delta)
-        return int(await s.scalar(select(Inventory.qty).where(Inventory.user_id == uid, Inventory.item == item))
-                   or 0)
+        if not await _add_item(s, uid, item, delta):
+            return None
+        return int(await s.scalar(select(Inventory.qty).where(Inventory.user_id == uid, Inventory.item == item)))
 
 
 # ---------- guruhlar ----------

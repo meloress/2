@@ -1,7 +1,8 @@
 """E'lonlar: matnni tekshirish, yuborish, vaqtini belgilash, uzilganini davom ettirish, hammadan qaytarib olish.
 Panel (panel.py) va botdagi /broadcast (handlers.cmd_broadcast) shu yerdan foydalanadi.
 
-Har bir urinish broadcast_msgs da qator bo'lib qoladi: bot qayta ishga tushsa ham hech kimga ikki marta bormaydi."""
+Har bir urinish broadcast_msgs da qator bo'lib qoladi (yuborishdan oldin yoziladi): bot qayta ishga tushsa ham hech kimga
+ikki marta bormaydi."""
 import asyncio
 import logging
 import re
@@ -10,7 +11,7 @@ from html import unescape
 from html.parser import HTMLParser
 
 from aiogram import Bot
-from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
+from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramMigrateToChat, TelegramNotFound, TelegramRetryAfter
 from aiogram.types import BufferedInputFile, InlineKeyboardButton as Btn, InlineKeyboardMarkup as Kb
 from sqlalchemy import delete, func, select, update
 
@@ -136,10 +137,10 @@ async def get(bid: int) -> Broadcast | None:
         return await s.get(Broadcast, bid)
 
 
-async def _move(bid: int, frm: str, to: str, **values) -> bool:
+async def _move(bid: int, frm: tuple, to: str, **values) -> bool:
     """Holatni atomar o'zgartiradi: bir vaqtda ikki marta bosilsa ham bittasi o'tadi."""
     async with Session.begin() as s:
-        return (await s.execute(update(Broadcast).where(Broadcast.id == bid, Broadcast.status == frm)
+        return (await s.execute(update(Broadcast).where(Broadcast.id == bid, Broadcast.status.in_(frm))
                                 .values(status=to, **values))).rowcount == 1
 
 
@@ -149,11 +150,6 @@ async def _sync(bid: int, **values) -> None:
     async with Session.begin() as s:
         await s.execute(update(Broadcast).where(Broadcast.id == bid).values(
             sent=n(BroadcastMsg.msg_id > 0), blocked=n(BroadcastMsg.msg_id == 0), failed=n(BroadcastMsg.msg_id < 0), **values))
-
-
-async def _mark(bid: int, chat: int, msg_id: int) -> None:
-    async with Session.begin() as s:
-        s.add(BroadcastMsg(bid=bid, chat_id=chat, msg_id=msg_id))
 
 
 async def history(page: int, size: int = 20) -> tuple[list[Broadcast], int]:
@@ -173,7 +169,7 @@ async def view(items: list[Broadcast]) -> list[dict]:
     iso = lambda t: db._aware(t).isoformat() if t else None
     return [{"id": b.id, "audience": b.audience, "to": who(one[b.id]) if b.id in one else None, "admin": who(b.admin_id), "text": b.text,
              "photo": b.photo, "buttons": b.buttons or [], "total": b.total, "sent": b.sent, "blocked": b.blocked, "failed": b.failed,
-             "recalled": b.recalled, "status": b.status, "created_at": iso(b.created_at), "finished_at": iso(b.finished_at),
+             "recalled": b.recalled or 0, "status": b.status, "created_at": iso(b.created_at), "finished_at": iso(b.finished_at),
              "send_at": iso(b.send_at), "can_resume": can_resume(b), "can_recall": can_recall(b)} for b in items]
 
 
@@ -190,7 +186,7 @@ def _kb(buttons: list | None) -> Kb | None:
 
 
 async def _try(fn, *a, **kw):
-    """Telegram javobi yoki nega bo'lmagani: 0 - bloklagan, -1 - boshqa xato."""
+    """Telegram javobi yoki nega bo'lmagani: 0 - bloklagan, -1 - rad etdi, None - javob kelmadi (internet, Telegram band)."""
     for _ in range(3):
         await runner.pace()
         try:
@@ -199,13 +195,13 @@ async def _try(fn, *a, **kw):
             await asyncio.sleep(e.retry_after + 1)
         except TelegramForbiddenError:
             return 0
-        except TelegramBadRequest as e:
+        except (TelegramBadRequest, TelegramNotFound, TelegramMigrateToChat) as e:
             log.info("e'lon %s: %s", a[0], e)
             return -1
         except Exception:
             log.exception("e'lon %s", a[0])
-            return -1
-    return -1
+            return None
+    return None
 
 
 async def _deliver(bot: Bot, chat: int, text: str, buttons: list, media: str | None) -> int:
@@ -218,7 +214,7 @@ async def _deliver(bot: Bot, chat: int, text: str, buttons: list, media: str | N
         m = await _try(bot.copy_message, chat, int(src), int(mid), reply_markup=kb)
     else:
         m = await _try(bot.send_message, chat, text, reply_markup=kb, disable_web_page_preview=True)
-    return m if isinstance(m, int) else m.message_id
+    return -1 if m is None else m if isinstance(m, int) else m.message_id  # javobsizi qayta yuborilmaydi: yetgan bo'lishi mumkin
 
 
 NO_CHAT = "Bot sizga yoza olmadi: botni ochib /start bosing yoki matnni tekshiring"
@@ -228,7 +224,7 @@ async def _upload(bot: Bot, admin: int, photo: bytes, text: str, buttons: list, 
     """Rasm bir marta adminning o'z chatiga yuklanadi, hammaga shu file_id ketadi (bot qayta ishga tushsa ham bor).
     keep - nusxasi adminda qoladi (sinov, belgilangan vaqt), aks holda o'chiriladi."""
     m = await _try(bot.send_photo, admin, BufferedInputFile(photo, "photo.jpg"), caption=text or None, reply_markup=_kb(buttons))
-    if isinstance(m, int):
+    if m is None or isinstance(m, int):
         raise Refused(NO_CHAT)
     if not keep:
         await _try(bot.delete_message, admin, m.message_id)
@@ -298,11 +294,20 @@ async def launch(bot: Bot, admin: int, audience: str, text: str, buttons: list, 
     return b
 
 
+async def _attempt(bot: Bot, b: Broadcast, chat: int) -> int:
+    """Qator yuborishdan oldin yoziladi (-1), natijasi keyin: javob kelmay jarayon o'chsa ham shu odamga ikkinchi marta bormaydi."""
+    async with Session.begin() as s:
+        s.add(BroadcastMsg(bid=b.id, chat_id=chat, msg_id=-1))
+    got = await _deliver(bot, chat, b.text, b.buttons, b.media)
+    async with Session.begin() as s:
+        await s.execute(update(BroadcastMsg).where(BroadcastMsg.bid == b.id, BroadcastMsg.chat_id == chat).values(msg_id=got))
+    return got
+
+
 async def _single(bot: Bot, b: Broadcast) -> int:
     chat = int(b.audience)
     await runner._group_slot(chat)  # guruhda o'yin ketayotgan bo'lsa - uning limitini buzmaydi
-    got = await _deliver(bot, chat, b.text, b.buttons, b.media)
-    await _mark(b.id, chat, got)
+    got = await _attempt(bot, b, chat)
     await _sync(b.id, status="done", finished_at=db.now())
     return got
 
@@ -318,7 +323,7 @@ async def _run(bot: Bot, b: Broadcast) -> None:
             if RUNNING["cancel"]:
                 status = "cancelled"
                 break
-            await _mark(b.id, chat, await _deliver(bot, chat, b.text, b.buttons, b.media))
+            await _attempt(bot, b, chat)
             if i % 20 == 0:
                 await _sync(b.id)
         else:
@@ -334,11 +339,12 @@ async def _run(bot: Bot, b: Broadcast) -> None:
 
 # ---------- davom ettirish, to'xtatish, qaytarib olish ----------
 def can_resume(b: Broadcast) -> bool:
-    return b.status == "interrupted" and bool(b.finished_at) and db._aware(b.finished_at) > db.now() - FRESH
+    return b.status == "interrupted" and b.recalled is not None and bool(b.finished_at) and db._aware(b.finished_at) > db.now() - FRESH
 
 
 def can_recall(b: Broadcast) -> bool:
-    return b.status in ("done", "cancelled", "interrupted") and b.sent > 0 and db._aware(b.send_at or b.created_at) > db.now() - FRESH
+    return (b.status in ("done", "cancelled", "interrupted") and b.recalled is not None and b.sent > 0
+            and db._aware(b.send_at or b.created_at) > db.now() - FRESH)
 
 
 async def resume(bot: Bot, bid: int) -> None:
@@ -348,7 +354,7 @@ async def resume(bot: Bot, bid: int) -> None:
         raise Refused("Bu e'lonni davom ettirib bo'lmaydi: tugagan yoki 48 soatdan oshgan")
     _take("send")
     try:
-        if not await _move(bid, "interrupted", "running", finished_at=None):
+        if not await _move(bid, ("interrupted",), "running", finished_at=None):
             raise Refused("Bu e'lon allaqachon davom ettirilgan")
     except BaseException:
         _free()
@@ -357,11 +363,18 @@ async def resume(bot: Bot, bid: int) -> None:
 
 
 async def cancel(bid: int) -> None:
-    """Ketayotganini to'xtatadi yoki belgilangan vaqtni bekor qiladi."""
+    """Ketayotganini to'xtatadi, belgilangan vaqtni bekor qiladi yoki uzilib qolganini yopadi."""
     if RUNNING["id"] == bid and RUNNING["job"] == "send":
         RUNNING["cancel"] = True
-    elif not await _move(bid, "scheduled", "cancelled", finished_at=db.now()):
+    elif not await _move(bid, ("scheduled", "interrupted"), "cancelled", finished_at=db.now()):
         raise Refused("Bu e'lon yuborilmayapti")
+
+
+async def cancel_of(admin: int) -> int:
+    """Adminlikdan yoki «Xabarlar» huquqidan ayrilgan odamning kutayotgan e'lonlari ketmaydi. Nechtasi bekor bo'lgani qaytadi."""
+    async with Session.begin() as s:
+        return (await s.execute(update(Broadcast).where(Broadcast.admin_id == admin, Broadcast.status == "scheduled")
+                                .values(status="cancelled", finished_at=db.now()))).rowcount
 
 
 async def recall(bot: Bot, bid: int) -> None:
@@ -370,20 +383,29 @@ async def recall(bot: Bot, bid: int) -> None:
     if not b or not can_recall(b):
         raise Refused("Qaytarib bo'lmaydi: 48 soatdan oshgan (Telegram eski xabarni o'chirtirmaydi) yoki hali tugamagan")
     _take("recall")
+    try:
+        await _move(bid, ("interrupted",), "cancelled")  # endi davom ettirilmaydi: xabari o'chirilganlarga yana borardi
+    except BaseException:
+        _free()
+        raise
     _start(bid, _recall(bot, b))
 
 
 async def _recall(bot: Bot, b: Broadcast) -> None:
     """Har bir o'chirilgani darhol belgilanadi: yarmida uzilsa, qolganini yana bosib tugatish mumkin."""
-    try:
+    async def left():
         async with Session() as s:
-            rows = (await s.execute(select(BroadcastMsg.chat_id, BroadcastMsg.msg_id).where(BroadcastMsg.bid == b.id, BroadcastMsg.msg_id > 0))).all()
-        for chat, mid in rows:
-            ok = await _try(bot.delete_message, chat, mid) is True
-            async with Session.begin() as s:
-                await s.execute(delete(BroadcastMsg).where(BroadcastMsg.bid == b.id, BroadcastMsg.chat_id == chat))
-                await s.execute(update(Broadcast).where(Broadcast.id == b.id).values(recalled=Broadcast.recalled + int(ok)))
-        await _move(b.id, b.status, "recalled")
+            return (await s.execute(select(BroadcastMsg.chat_id, BroadcastMsg.msg_id).where(BroadcastMsg.bid == b.id, BroadcastMsg.msg_id > 0))).all()
+    try:
+        for _ in range(3):  # internet uzilib o'chmay qolganlari uchun yana aylanadi
+            for chat, mid in await left():
+                if (got := await _try(bot.delete_message, chat, mid)) is None:
+                    continue
+                async with Session.begin() as s:
+                    await s.execute(delete(BroadcastMsg).where(BroadcastMsg.bid == b.id, BroadcastMsg.chat_id == chat))
+                    await s.execute(update(Broadcast).where(Broadcast.id == b.id).values(recalled=Broadcast.recalled + int(got is True)))
+        if not await left():
+            await _move(b.id, ("done", "cancelled"), "recalled")
     except Exception:
         log.exception("e'lonni qaytarish %s", b.id)
     finally:
@@ -392,8 +414,13 @@ async def _recall(bot: Bot, b: Broadcast) -> None:
 
 async def restore() -> None:
     """Bot qayta ishga tushganda: yarim qolgan e'lonlar «uzildi» (panelda davom ettiriladi)."""
-    async with Session.begin() as s:
-        await s.execute(update(Broadcast).where(Broadcast.status == "running").values(status="interrupted", finished_at=db.now()))
+    async with Session() as s:
+        cut = list(await s.scalars(select(Broadcast).where(Broadcast.status == "running")))
+    for b in cut:
+        if b.recalled is None:  # eski versiyaniki: qatorlari yo'q, hisobi o'zida
+            await _move(b.id, ("running",), "interrupted", finished_at=db.now())
+        else:
+            await _sync(b.id, status="interrupted", finished_at=db.now())
 
 
 async def tick(bot: Bot) -> None:
@@ -406,14 +433,14 @@ async def tick(bot: Bot) -> None:
                                        func.coalesce(Broadcast.finished_at, Broadcast.created_at) < t - KEEP))))
     for b in due:
         if t - db._aware(b.send_at) > LATE:
-            await _move(b.id, "scheduled", "interrupted", finished_at=t)
+            await _move(b.id, ("scheduled",), "interrupted", finished_at=t)
         elif b.audience not in AUDIENCES:
-            if await _move(b.id, "scheduled", "running"):
+            if await _move(b.id, ("scheduled",), "running"):
                 await _single(bot, b)
         elif RUNNING["id"] is None:
             _take("send")
             try:
-                mine = await _move(b.id, "scheduled", "running")
+                mine = await _move(b.id, ("scheduled",), "running")
             except BaseException:
                 _free()
                 raise

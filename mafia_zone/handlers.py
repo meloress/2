@@ -1974,7 +1974,8 @@ async def cmd_broadcast(msg: Message, bot: Bot, command: CommandObject):
             text, _ = broadcast.validate(command.args, False, [])
         except broadcast.Refused as e:
             return await msg.answer(f"❌ {escape(str(e))}")
-        shown = await send(bot, msg.chat.id, text)
+        # send() emas: u uzun matnni bo'laklaydi, hammaga esa faqat oxirgi bo'lagi ketardi
+        shown = await _call(bot.send_message, msg.chat.id, text, disable_web_page_preview=True)
         mid = getattr(shown, "message_id", None)
     if not shown:
         return await msg.answer("❌ Telegram bu xabarni qabul qilmadi")

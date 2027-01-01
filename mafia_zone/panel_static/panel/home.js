@@ -1,6 +1,6 @@
 /* Bosh sahifa: hozir nima bo'lyapti (e'tibor kerak, stollar, raqamlar, grafik, balans, amallar) va O'yin tahlili. */
 import { S, h, api, fmt, pct, hour, every, dayName, dayMonth, go, add, fill } from "./core.js";
-import { page, sheet, headRow, row, rows, icon, seg, load, note, tableCard, role, roleName, empty, badge } from "./ui.js";
+import { page, sheet, headRow, row, rows, icon, seg, load, note, tableCard, role, roleName, empty, badge, who, clean } from "./ui.js";
 import { columns, shares, meter, TEAMS } from "./charts.js";
 import { entry } from "./system.js";
 
@@ -16,7 +16,7 @@ const headline = (n) => (n ? [`${fmt(n)} ta o'yin`, "ketyapti"] : ["Stollar", "b
 export async function now() {
   const find = h("form", { class: "bigfind", role: "search", action: "#", onsubmit: (e) => { e.preventDefault(); go(`/search?q=${encodeURIComponent(e.target.q.value.trim())}`); } },
     icon("search", 22), h("input", { name: "q", type: "search", placeholder: "Odam, guruh yoki TOP-raqam", "aria-label": "Odam, guruh yoki to'lov raqamini qidirish", autocomplete: "off", maxlength: 64, enterkeyhint: "search" }));
-  const first = (S.me.name || "").split(" ")[0];
+  const first = clean(S.me.name).split(" ")[0];
   const p = page({ key: "home", lines: S.lines || headline(0), sub: `${greet()}, ${first}.`, tabs: TABS, fig: isDay() ? "kun" : "tun", low: find });
   const alerts = sheet(null), tables = sheet(null), nums = h("div", { class: "nums" }), chart = sheet("Oxirgi 14 kun"), wins = sheet(null), log = sheet(headRow("Oxirgi amallar", h("a", { class: "ln", href: "#/log", text: "Jurnal" })));
   const logBox = h("div"), chartBox = h("div", { class: "duo" });
@@ -66,7 +66,7 @@ function attention(a) {
   if (a.kind === "receipts") return row({ href: "/payments", lead: mark, title: `${fmt(a.n)} ta chek javob kutyapti`, sub: "Rasmini ko'rib, tasdiqlang yoki rad eting" });
   if (a.kind === "broadcast") return row({ href: "/messages/history", lead: mark, title: "Xabar yuborish uzilib qolgan", sub: [`«${a.text}». Qolganlarga davom ettirish mumkin`] });
   if (a.kind === "backup") return row({ href: "/settings/backup", lead: mark, title: "Bugungi zaxira nusxa kelmagan", sub: a.day ? `Oxirgisi: ${dayName(a.day)}` : "Hali birorta ham kelmagan" });
-  return row({ href: "/groups?rights=bad", lead: mark, title: `${fmt(a.n)} ta o'ynaydigan guruhda bot admin emas`, sub: a.items.map((g) => g.title).join(", ") });
+  return row({ href: "/groups?rights=lost", lead: mark, title: `${fmt(a.n)} ta o'ynaydigan guruhda bot admin emas`, sub: [a.items.map((g, i) => [i ? ", " : null, who(g.title)]), a.n > a.items.length ? " va boshqalar" : null] });
 }
 
 /* Kim ko'p yutyapti va maslahat (guruh sahifasida ham). */

@@ -1,6 +1,6 @@
 /* Guruhlar: jonli stollar, bitta stol (o'rinlar, rollar, to'xtatish), hamma guruhlar va guruh sahifasi (sozlamalar, o'yinchilar, o'yinlar). */
 import { S, h, add, fill, api, can, fmt, pct, ago, stamp, dur, every, query, go } from "./core.js";
-import { page, sheet, rows, row, load, list, note, empty, avatar, who, person, tag, icon, facts, select, btn, busy, toast, sure, saver, draftOf, finder, pager, role, roleName, tableCard, places, until, PHASE, KIND } from "./ui.js";
+import { page, sheet, rows, row, load, list, note, empty, avatar, who, person, tag, icon, facts, select, btn, busy, toast, sure, saver, draftOf, finder, pager, role, roleName, clean, tableCard, places, until, phase, PHASE, KIND } from "./ui.js";
 import { balance } from "./home.js";
 
 const TABS = (live) => [["/live", "Jonli o'yinlar", live], ["/groups", "Hamma guruhlar"]];
@@ -25,13 +25,14 @@ export function stol(chat) {
   const box = h("div", { class: "split" }), p = page({ key: "groups", slim: true, name: "Stol", up: "/live" });
   let roles = null; // {uid: {role, team}}
   add(p.body, box);
-  const loadRoles = async () => { const d = await api(`/api/games/${chat}/players`); roles = Object.fromEntries(d.players.map((x) => [x.id, x])); };
-  const run = (quiet) => load(box, `/api/games/${chat}`, (g) => {
+  const getRoles = async () => Object.fromEntries((await api(`/api/games/${chat}/players`)).players.map((x) => [x.id, x]));
+  const run = (quiet) => load(box, `/api/games/${chat}`, draw, { quiet });
+  function draw(g) {
     const lobby = g.phase === "lobby", croc = g.kind === "croc";
     p.head(g.title, KIND[g.kind] ? tag(KIND[g.kind]) : null, h("a", { class: "ln", href: `#/groups/${chat}`, text: "Guruh sahifasi" }));
     const acts = can("games") ? h("div", { class: "pair" }, croc || lobby ? null : btn(roles ? "Yashirish" : "Rollarni ko'rish", async (b) => {
-      if (roles) { roles = null; run(true); return; }
-      if (await busy(b, loadRoles)) run(true);
+      if (roles) { roles = null; fill(box, draw(g)); run(true); return; } // darhol yashiriladi, javob kutilmaydi
+      if (await busy(b, async () => { roles = await getRoles(); })) run(true);
     }, "", "eye"), btn(lobby ? "Ro'yxatni yopish" : "To'xtatish", () => stop(g), "quiet")) : null;
     if (croc) return sheet(null, h("div", { class: "ring round" }, h("span", { class: "phase" }, h("small", { text: "Sirli so'z" }), until(g.left, "b"))),
       facts([["Boshlovchi", h("a", { class: "ln", href: `#/users/${g.host.id}` }, who(g.host.name))], ["Boshlandi", ago(g.started)]]), note("So'zning o'zi bu yerda ko'rsatilmaydi."), acts);
@@ -42,14 +43,17 @@ export function stol(chat) {
       facts([lobby ? null : ["Tirik", `${g.alive} / ${g.total}`], g.mafia === null ? null : ["Tirik mafiyalar", g.mafia], g.started ? ["Boshlandi", ago(g.started)] : ["Yozilganlar", fmt(g.total)]]), acts),
     sheet(lobby ? "Yozilganlar" : `Tiriklar, ${alive.length}`, alive.length ? rows(alive.map(line)) : empty("Hali hech kim yozilmagan.")),
     dead.length ? sheet(`O'lganlar, ${dead.length}`, rows(dead.map(line))) : null];
-  }, { quiet });
+  }
   async function stop(g) {
     const reason = await sure({ title: g.phase === "lobby" ? "Ro'yxatni yopish" : "O'yinni to'xtatish", text: [who(g.title), g.phase === "lobby" ? ": ro'yxat yopiladi." : ": o'yin shu joyida tugaydi, hech kimga mukofot berilmaydi.", " Guruhga xabar boradi."],
       ask: ["Sabab (guruhga ham ko'rsatiladi)", "Masalan: o'yin osilib qoldi"], ok: "To'xtatish", bad: true });
     if (reason === null) return;
     await busy(null, async () => { await api(`/api/games/${chat}/stop`, { json: { reason } }); toast("To'xtatildi"); go(`/groups/${chat}`, { replace: true }); });
   }
-  every(5000, async () => { if (roles) try { await loadRoles(); } catch (e) { roles = null; } run(true); });
+  every(5000, async () => {
+    if (roles) { const now = await getRoles().catch(() => null); if (roles) roles = now; } // so'rov yo'lda ekan yashirilgan bo'lsa, qaytib chiqmaydi
+    run(true);
+  });
   return run(false);
 }
 /* Katta stol: o'rinlar raqami bilan, rollar ochilsa - portretlar. */
@@ -59,10 +63,10 @@ function ring(g, roles) {
     h("svg:circle", { class: "felt", r: at.some(([x, y]) => Math.hypot(x, y) < 130) ? 62 : 104 }),
     at.map(([x, y, r], i) => {
       const u = g.players[i], known = roles && roles[u.id];
-      return h("svg:a", { href: `#/users/${u.id}`, class: `seat${u.alive ? "" : " dead"}${known ? ` k-${known.team}` : ""}`, transform: `translate(${x.toFixed(1)} ${y.toFixed(1)})` }, h("svg:title", { text: `${u.num}. ${u.name}${known ? `, ${roleName(known.role)}` : ""}` }),
+      return h("svg:a", { href: `#/users/${u.id}`, class: `seat${u.alive ? "" : " dead"}${known ? ` k-${known.team}` : ""}`, transform: `translate(${x.toFixed(1)} ${y.toFixed(1)})` }, h("svg:title", { text: `${u.num}. ${clean(u.name)}${known ? `, ${roleName(known.role)}` : ""}` }),
         h("svg:circle", { r: r.toFixed(1) }), known ? h("svg:image", { href: `/static/panel/art/r-${known.role}.webp`, x: -r, y: -r, width: 2 * r, height: 2 * r }) : h("svg:text", { y: r * 0.36, style: { "font-size": `${(r * 0.95).toFixed(1)}px` }, text: u.num }));
     })),
-  h("span", { class: "phase" }, h("small", { text: g.phase === "night" || g.phase === "day" ? `${g.day}-${g.phase === "night" ? "tun" : "kun"}` : PHASE[g.phase] }), g.left === null ? h("b", { class: "dots", text: "..." }) : until(g.left, "b")));
+  h("span", { class: "phase" }, h("small", { text: phase(g) }), g.left === null ? h("b", { class: "dots", text: "..." }) : until(g.left, "b")));
 }
 
 // ---------- hamma guruhlar ----------
@@ -72,7 +76,7 @@ export function all() {
   const pick = (k) => (v) => { q.set({ [k]: v }); run(); };
   add(p.body, sheet(null, finder("Guruh nomi yoki ID", q.st.q, pick("q")), h("div", { class: "duo tight" },
     select([["week", "Shu hafta faol"], ["total", "Eng ko'p o'yin"], ["new", "Yangilari"]], q.st.sort, pick("sort"), { "aria-label": "Saralash" }),
-    select([["", "Hamma huquq"], ["bad", "Huquqi kam"], ["none", "Chiqarilgan"]], q.st.rights, pick("rights"), { "aria-label": "Bot huquqi" })), box));
+    select([["", "Hamma huquq"], ["lost", "Endi admin emas"], ["bad", "Huquqi kam"], ["none", "Chiqarilgan"]], q.st.rights, pick("rights"), { "aria-label": "Bot huquqi" })), box));
   const run = () => load(box, q.url("/api/groups"), (d) => {
     if (!q.st.q && !q.st.rights) p.sub.textContent = `Bot ${fmt(d.total)} ta guruhga qo'shilgan.`;
     return [d.items.length ? rows(d.items.map((g) => row({ href: `/groups/${g.chat_id}`, lead: avatar(g.chat_id, g.title), title: [who(g.title), g.live ? tag("O'yin ketyapti", "good") : null, g.rights === "full" ? null : tag(...RIGHTS[g.rights])],
@@ -94,8 +98,11 @@ export function group(id, tab = "") {
     last = g;
     p.head(g.title || "Nomsiz guruh", tag(...RIGHTS[g.rights]), g.live ? h("a", { class: "ln", href: `#/live/${id}`, text: "O'yin ketyapti, stolni ochish" }) : null);
   };
-  if (seen) { top(seen); fill(box, draw(seen, run)); if (draw !== about) return null; }
-  function run() { return load(box, `/api/groups/${id}`, (g) => { top(g); return draw(g, run); }, { quiet: !!last && String(last.chat_id) === id }); }
+  if (seen) { // sozlamalar faqat yangi javobdan: orada /settings yoki boshqa admin o'zgartirgan bo'lishi mumkin
+    top(seen); if (draw !== tune) fill(box, draw(seen, run));
+    if (draw === players || draw === games) return null;
+  }
+  function run() { return load(box, `/api/groups/${id}`, (g) => { top(g); return draw(g, run); }, { quiet: box.childElementCount > 0 }); }
   return run();
 }
 function about(g) {
@@ -123,6 +130,7 @@ const games = (g) => paged(`/api/groups/${g.chat_id}/games`, (x) => row({ lead: 
 
 /* Sozlamalar: ro'yxat, nomlar va chegaralar serverdan (S.me.settings) keladi. */
 const PARTS = [["O'yin", ["game_mode", "confirm", "items", "afk", "rank_tag", "role_emoji"]], ["Vaqtlar", ["lobby", "night", "day", "vote"]], ["Moderatsiya", ["mod_ads", "mod_ads_act", "mod_swear", "mod_swear_act", "mod_swear_min", "mod_warn_max", "mod_report", "mod_bots", "admins_owner"]], ["O'chirilgan rollar", ["disabled"]]];
+const TIMES = [30, 60, 120, 180, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400]; // ko'p tanlanadigan vaqtlar; oradagisi − va + bilan
 const same = (a, b) => JSON.stringify(Array.isArray(a) ? [...a].sort() : a) === JSON.stringify(Array.isArray(b) ? [...b].sort() : b);
 function shown(f, v) { // qiymatning odam o'qiydigan ko'rinishi
   if (f.kind === "bool") return v ? "yoqilgan" : "o'chiq";
@@ -141,11 +149,18 @@ function tune(g) {
     if (f.kind === "roles") return h("div", { class: "pickroles" }, f.roles.map((c) => h("button", { type: "button", disabled: !free, "aria-pressed": String(now(k).includes(c)), onclick: (e) => {
       const off = now(k).includes(c) ? now(k).filter((x) => x !== c) : [...now(k), c]; put(k, off); e.currentTarget.setAttribute("aria-pressed", String(off.includes(c)));
     } }, role(c, 48), h("span", { text: roleName(c) }))));
-    const out = h("output", { text: shown(f, now(k)) }); // time / num: qadam kattalashib boradi (/settings dagidek)
-    const step = (d) => { const v = now(k), big = f.kind === "num" ? 1 : v + d >= 3600 ? 600 : v + d >= 300 ? 60 : f.step; put(k, Math.min(f.hi, Math.max(f.lo, Math.round((v + d * big) / big) * big))); out.textContent = shown(f, now(k)); };
-    return h("div", { class: "opt" }, h("span", null, text), h("span", { class: "stepper wide" }, h("button", { type: "button", disabled: !free, "aria-label": `${f.label}: kamaytirish`, onclick: () => step(-1) }, icon("minus", 18)), out, h("button", { type: "button", disabled: !free, "aria-label": `${f.label}: ko'paytirish`, onclick: () => step(1) }, icon("plus", 18))));
+    const timer = f.kind === "time", out = timer ? h("select", { class: "in", disabled: !free, "aria-label": f.label, onchange: (e) => set(Number(e.target.value)) }) : h("output");
+    const show = () => { // vaqt: ro'yxatdan bir bosishda; 24 soatgacha − va + bilan yetib borish uzoq
+      if (!timer) { out.textContent = shown(f, now(k)); return; }
+      fill(out, [...new Set([...TIMES.filter((x) => x >= f.lo && x <= f.hi), now(k)])].sort((a, b) => a - b).map((x) => h("option", { value: x, text: dur(x) })));
+      out.value = now(k);
+    };
+    const set = (v) => { put(k, Math.min(f.hi, Math.max(f.lo, v))); show(); };
+    const step = (d) => { const v = now(k), big = !timer ? 1 : v + d >= 3600 ? 600 : v + d >= 300 ? 60 : f.step; set(Math.round((v + d * big) / big) * big); }; // qadam kattalashib boradi (/settings dagidek)
+    show();
+    return h("div", { class: timer ? "opt time" : "opt" }, h("span", null, text), h("span", { class: "stepper wide" }, h("button", { type: "button", disabled: !free, "aria-label": `${f.label}: kamaytirish`, onclick: () => step(-1) }, icon("minus", 18)), out, h("button", { type: "button", disabled: !free, "aria-label": `${f.label}: ko'paytirish`, onclick: () => step(1) }, icon("plus", 18))));
   };
-  const draw = () => fill(parts, free ? null : sheet(null, note("Siz faqat ko'ra olasiz: o'zgartirish uchun «Guruhlar» huquqi kerak.")), PARTS.map(([title, keys]) => sheet(title, title === "O'chirilgan rollar" ? note("Bosib belgilangan rollar shu guruhda tushmaydi.") : null, keys.map(control))), sheet(null, note("O'zgarishlar keyingi o'yindan kuchga kiradi. Guruhda /settings bilan ham o'zgartirsa bo'ladi.")));
+  const draw = () => fill(parts, free ? null : sheet(null, note("Siz faqat ko'ra olasiz: o'zgartirish uchun «Guruhlar» huquqi kerak.")), PARTS.map(([title, keys]) => sheet(title, title === "O'chirilgan rollar" ? note("Bosib belgilangan rollar shu guruhda tushmaydi.") : null, keys.map(control))), sheet(null, note("O'yin turi, rol rasmlari va moderatsiya darhol kuchga kiradi, qolganlari keyingi o'yindan. Guruhda /settings bilan ham o'zgartirsa bo'ladi.")));
   draw();
   const save = saver(wrap, draft, { redraw: draw,
     changes: () => Object.keys(draft).map((k) => [schema[k].label, shown(schema[k], g.settings[k]), shown(schema[k], draft[k])]),

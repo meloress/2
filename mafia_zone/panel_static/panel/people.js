@@ -54,8 +54,11 @@ export function profile(id, tab = "") {
       h("button", { type: "button", class: "copy", title: "ID'ni nusxalash", onclick: () => copy(u.id, "ID nusxalandi") }, `ID ${u.id}`, icon("copy", 16)));
   };
   if (!draw) { fill(box, sheet(null, empty("Bunday sahifa yo'q."))); return null; }
-  if (seen) { top(seen); fill(box, draw(seen, run)); if (draw === played || draw === moved || draw === acts) return null; }
-  function run() { return load(box, `/api/users/${id}`, (u) => { top(u); return draw(u, run); }, { quiet: !!last && String(last.id) === id }); }
+  if (seen) { // balans va buyumlar faqat yangi javobdan: eskisi ustidan yozib turganda sahifa qayta chizilib, yozgani yo'qolmasin
+    top(seen); if (draw !== balance && draw !== things) fill(box, draw(seen, run));
+    if (draw === played || draw === moved || draw === acts) return null;
+  }
+  function run() { return load(box, `/api/users/${id}`, (u) => { top(u); return draw(u, run); }, { quiet: box.childElementCount > 0 }); }
   return run();
 }
 const mine = (u) => u.id === S.me.id && !can("owner"); // o'ziga pul berishni faqat bosh admin qiladi
@@ -65,33 +68,33 @@ function main(u, again) {
   const acting = [];
   if (can("messages")) acting.push(row({ href: `/messages?to=${u.id}`, lead: h("span", { class: "mark" }, icon("send", 20)), title: "Xabar yozish", sub: "Bot nomidan shaxsiy xabar" }));
   if (can("payments")) acting.push(row({ href: `/payments/all?user=${u.id}`, lead: h("span", { class: "mark" }, icon("receipt", 20)), title: "To'lovlari", sub: "Karta va Stars orqali" }));
-  if (u.nickname && can("ban")) acting.push(row({ onclick: () => dropNick(u, again), lead: h("span", { class: "mark" }, icon("x", 20)), title: "Nickname'ni o'chirish", sub: [h("bdi", { text: `«${u.nickname}»` })] }));
+  if (u.nickname && can("ban")) acting.push(row({ onclick: () => dropNick(u, again), lead: h("span", { class: "mark" }, icon("x", 20)), title: "Nickname'ni o'chirish", sub: who(u.nickname) }));
   if (can("owner")) acting.push(row({ onclick: () => giftDemo(u), lead: h("span", { class: "mark", text: "🎁" }), title: "Sinov qutisini yuborish", sub: "Yangi yil sovg'asi, hisobga tushmaydi" }));
   if (can("ban") && !u.admin_role) acting.push(u.banned ? row({ onclick: () => unban(u, again), lead: h("span", { class: "mark good" }, icon("check", 20)), title: "Blokdan chiqarish", sub: "Yana o'ynay oladi" })
     : row({ onclick: () => ban(u, again), lead: h("span", { class: "mark bad" }, icon("warn", 20)), title: "Bloklash", sub: "1 kunga, 7 kunga yoki butunlay" }));
   return [
-    u.ban ? sheet(u.ban.until ? `Bloklangan, ${stamp(u.ban.until)} gacha` : "Butunlay bloklangan", note([u.ban.admin ? `${u.ban.admin}, ${stamp(u.ban.at)}. ` : "", u.ban.details || "Sababi yozilmagan."], "hot")) : null,
+    u.ban ? sheet(u.ban.until ? `Bloklangan, ${stamp(u.ban.until)} gacha` : "Butunlay bloklangan", note([u.ban.admin ? [who(u.ban.admin), `, ${stamp(u.ban.at)}. `] : null, u.ban.details || "Sababi yozilmagan."], "hot")) : null,
     sheet(null, h("div", { class: "nums" }, [["Dollar", u.dollars], ["Olmos", u.diamonds], ["O'yinlar", u.games], ["G'alabalar", u.wins, u.games ? `${pct(u.wins, u.games)}%` : ""]].map(([k, v, s]) => h("div", { class: "num" }, h("span", { text: k }), h("b", { text: fmt(v) }), s ? h("small", { text: s }) : null)))),
-    sheet(null, facts([["Unvon", u.rank], ["Pro", proText(u)], u.nickname ? ["Nickname", h("bdi", { text: u.nickname })] : null, ["Para", u.partner ? person(u.partner) : "yo'q"], ["Botga kirgan", stamp(u.created_at)], ["Oxirgi marta", ago(u.last_seen)]])),
+    sheet(null, facts([["Unvon", u.rank], ["Pro", proText(u)], u.nickname ? ["Nickname", who(u.nickname)] : null, ["Para", u.partner ? person(u.partner) : "yo'q"], ["Botga kirgan", stamp(u.created_at)], ["Oxirgi marta", ago(u.last_seen)]])),
     acting.length ? sheet("Amallar", rows(acting), u.admin_role && can("ban") ? note("Adminni bloklab bo'lmaydi: avval Sozlamalar > Adminlar bo'limida adminlikdan olinadi.") : null) : null,
   ];
 }
 async function dropNick(u, again) {
-  if (await sure({ title: "Nickname'ni o'chirish", text: `«${u.nickname}» o'chadi, o'yinlarda Telegramdagi ismi ko'rinadi.`, ok: "O'chirish", bad: true }) === null) return;
+  if (await sure({ title: "Nickname'ni o'chirish", text: ["«", who(u.nickname), "» o'chadi, o'yinlarda Telegramdagi ismi ko'rinadi."], ok: "O'chirish", bad: true }) === null) return;
   await busy(null, async () => { await api(`/api/users/${u.id}/nickname`, { json: {} }); toast("Nickname o'chirildi"); again(); });
 }
 async function giftDemo(u) {
-  if (await sure({ title: "Sinov qutisi", text: `${u.name} ga botdan Yangi yil qutisi boradi. Haqiqiydek ochiladi, lekin sovg'a hisobga tushmaydi. 7 kun ishlaydi.`, ok: "Yuborish" }) === null) return;
+  if (await sure({ title: "Sinov qutisi", text: [who(u.name), " ga botdan Yangi yil qutisi boradi. Haqiqiydek ochiladi, lekin sovg'a hisobga tushmaydi. 7 kun ishlaydi."], ok: "Yuborish" }) === null) return;
   await busy(null, async () => { await api(`/api/users/${u.id}/gift-demo`, { json: {} }); toast("Sinov qutisi yuborildi"); });
 }
 async function ban(u, again) {
   let days = 1;
-  const reason = await sure({ title: "Bloklash", text: `${u.name} o'yinga qo'shila olmaydi, buyruqlari ishlamaydi.`, extra: seg([[1, "1 kun"], [7, "7 kun"], [0, "Butunlay"]], days, (v) => { days = v; }, "Muddat"), ask: ["Sabab (jurnalga yoziladi)", "Masalan: spam, haqorat"], ok: "Bloklash", bad: true });
+  const reason = await sure({ title: "Bloklash", text: [who(u.name), " o'yinga qo'shila olmaydi, buyruqlari ishlamaydi."], extra: seg([[1, "1 kun"], [7, "7 kun"], [0, "Butunlay"]], days, (v) => { days = v; }, "Muddat"), ask: ["Sabab (jurnalga yoziladi)", "Masalan: spam, haqorat"], ok: "Bloklash", bad: true });
   if (reason === null) return;
   await busy(null, async () => { await api(`/api/users/${u.id}/ban`, { json: { banned: true, days, reason } }); toast(days ? `${days} kunga bloklandi, keyin o'zi ochiladi` : "Butunlay bloklandi"); again(); });
 }
 async function unban(u, again) {
-  if (await sure({ title: "Blokdan chiqarish", text: `${u.name} yana botdan foydalana oladi.`, ok: "Blokdan chiqarish" }) === null) return;
+  if (await sure({ title: "Blokdan chiqarish", text: [who(u.name), " yana botdan foydalana oladi."], ok: "Blokdan chiqarish" }) === null) return;
   await busy(null, async () => { await api(`/api/users/${u.id}/ban`, { json: { banned: false } }); toast("Blokdan chiqarildi"); again(); });
 }
 
@@ -115,6 +118,7 @@ function balance(u, again) {
 
 function things(u, again) {
   const free = can("balance") && !mine(u), draft = draftOf(`items:${u.id}`), box = sheet("Buyumlar");
+  for (const it of u.items) if (draft[it.code] < -it.qty) { if (it.qty) draft[it.code] = -it.qty; else delete draft[it.code]; } // orada odamning o'zi ishlatib qo'ygan
   const line = (it) => {
     const out = h("output", { text: fmt(it.qty + (draft[it.code] || 0)) });
     const step = (d) => { draft[it.code] = Math.max(-it.qty, (draft[it.code] || 0) + d); if (!draft[it.code]) delete draft[it.code]; out.textContent = fmt(it.qty + (draft[it.code] || 0)); save(); };
@@ -140,7 +144,7 @@ function proBox(u, again, free) {
   const days = number({ min: 1, max: 3650, value: 7 });
   const set = async (b, n) => {
     const ok = n ? await sure({ title: u.pro_until ? "Pro'ni uzaytirish" : "Pro berish", text: who(u.name), changes: [["Pro", u.pro_until ? `Pro ${u.pro_tier}, ${date(u.pro_until)} gacha` : "yo'q", `Pro ${tier}, +${n} kun`]], ok: "Berish" })
-      : await sure({ title: "Pro'ni olib tashlash", text: `${u.name} Pro imkoniyatlaridan shu zahoti mahrum bo'ladi.`, ok: "Olib tashlash", bad: true });
+      : await sure({ title: "Pro'ni olib tashlash", text: [who(u.name), " Pro imkoniyatlaridan shu zahoti mahrum bo'ladi."], ok: "Olib tashlash", bad: true });
     if (ok === null) return;
     await busy(b, async () => { const r = await api(`/api/users/${u.id}/pro`, { json: { days: n, tier: Number(tier), notify: n > 0 } }); toast(r.pro_until ? `Pro ${stamp(r.pro_until)} gacha` : "Pro olib tashlandi"); again(); });
   };

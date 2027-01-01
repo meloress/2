@@ -1,6 +1,6 @@
 /* Jurnal, qidiruv, "Yana", Sozlamalar (adminlar, kartalar, so'zlar, sinov guruhlari, para qulfi, zaxira, ko'rinish) va kirish. */
 import { S, ROLE, h, add, fill, api, can, fmt, time, stamp, dayName, debounce, query, here, go, themeChoice, setTheme } from "./core.js";
-import { page, sheet, row, rows, icon, load, note, empty, avatar, who, tag, field, input, select, toggle, seg, btn, busy, toast, wrong, dialog, sure, pager, userRow, SECTIONS, extra } from "./ui.js";
+import { page, sheet, row, rows, icon, load, note, empty, avatar, who, clean, tag, field, input, select, toggle, seg, btn, busy, toast, wrong, dialog, sure, pager, userRow, SECTIONS, extra } from "./ui.js";
 
 // ---------- jurnal ----------
 const DID = {
@@ -22,7 +22,7 @@ function device(ua) { // kirish: brauzer satri o'rniga qisqa nom
 function said(l) { // tafsilot: kodlar o'rniga odam o'qiydigan so'zlar
   let t = l.details || "";
   if (l.action === "login") return device(t);
-  if (l.action === "admin_set") { const [r, p] = t.split(": "); return `${ROLE[r] || r}${p ? `, ruxsatlari: ${p.split(", ").map((x) => (PERM[x] ? PERM[x][0] : x)).join(", ")}` : ""}`; }
+  if (l.action === "admin_set") { const [now, ...more] = t.split("; "), [r, p] = now.split(": "); return [`${ROLE[r] || r}${p ? `, ruxsatlari: ${p.split(", ").map((x) => (PERM[x] ? PERM[x][0] : x)).join(", ")}` : ""}`, ...more].join("; "); }
   if (l.action === "item") return t.replace(/^(\S+) (\S+) -> (\S+)$/, (m, c, d, n) => `${(S.me.items[c] || { name: c }).name} ${d}, endi ${n} ta`);
   return t.replace(" · ", ", ").replace(/ dollars\b/g, " 💵").replace(/ diamonds\b/g, " 💎");
 }
@@ -44,14 +44,14 @@ export function log() {
   let filled = false;
   add(p.body, sheet(null, filters), sheet(null, box));
   const day = (k, label) => field(label, input({ type: "date", value: q.st[k], onchange: (e) => pick(k)(e.target.value) }));
-  const clean = btn("Filtrlarni tozalash", () => go("/log", { replace: true }), "ghost");
+  const reset = btn("Filtrlarni tozalash", () => go("/log", { replace: true }), "ghost");
   const run = () => load(box, q.url("/api/log"), (d) => {
     if (!filled) {
       filled = true;
-      fill(filters, field("Admin", select([["", "Hammasi"], ...d.admins.map((a) => [String(a.id), a.name])], q.st.admin, pick("admin"))),
-        field("Amal", select([["", "Hammasi"], ...d.actions.map((a) => [a, DID[a] ? DID[a][0].toUpperCase() + DID[a].slice(1) : a])], q.st.action, pick("action"))), day("from", "Shu kundan"), day("to", "Shu kungacha"), clean);
+      fill(filters, field("Admin", select([["", "Hammasi"], ...d.admins.map((a) => [String(a.id), clean(a.name)])], q.st.admin, pick("admin"))),
+        field("Amal", select([["", "Hammasi"], ...d.actions.map((a) => [a, DID[a] ? DID[a][0].toUpperCase() + DID[a].slice(1) : a])], q.st.action, pick("action"))), day("from", "Shu kundan"), day("to", "Shu kungacha"), reset);
     }
-    clean.hidden = !["admin", "action", "from", "to", "target"].some((k) => q.st[k]);
+    reset.hidden = !["admin", "action", "from", "to", "target"].some((k) => q.st[k]);
     return journal(d, q, run, "Bunday amal topilmadi. Filtrni yengillashtiring.");
   });
   return run();
@@ -144,39 +144,43 @@ function admins(body) {
   const draw = (d) => [rows(d.items.map((a) => { const o = a.role === "owner"; return row({ onclick: o ? null : () => edit(d, a), href: o ? `/users/${a.id}` : null, lead: avatar(a.id, a.name), title: [who(a.name || String(a.id)), tag(ROLE[a.role], o ? "good" : "")],
     sub: o ? "Hamma huquq" : a.perms.map((k) => PERM[k][0]).join(", ") || "Faqat ko'rish" }); })),
   btn("Admin qo'shish", () => edit(d, null), "main wide", "plus"), note("Kimga huquq bersangiz, uning bot chatida pastda «Admin panel» tugmasi chiqadi. O'chirilgan admin 15 soniya ichida paneldan chiqadi.")];
-  const put = (d) => fill(box, draw(d));
+  const put = (d) => fill(box, draw(d)), stopped = (d) => (d.stopped ? `, kutayotgan ${d.stopped} ta xabari bekor qilindi` : "");
   function edit(d, a) { // rol tanlansa kalitlar standartga qaytadi, keyin har birini alohida o'zgartirsa bo'ladi
     let r = a ? a.role : "moderator", perms = new Set(a ? a.perms : d.presets[r]);
     const kim = a ? null : input({ placeholder: "Telegram ID yoki @username", maxlength: 64 }), keys = h("div"), about = h("small");
     const drawKeys = () => { fill(keys, Object.entries(PERM).map(([k, [label, hint]]) => toggle(label, perms.has(k), (on) => { if (on) perms.add(k); else perms.delete(k); }, { hint }))); };
-    const words = (set) => Object.keys(PERM).filter((k) => set.has(k)).map((k) => PERM[k][0]).join(", ") || "faqat ko'rish";
+    const had = new Set(a ? a.perms : []), yes = (on) => (on ? "bor" : "yo'q");
     const save = btn("Davom etish", async () => {
       const v = kim ? kim.value.trim() : String(a.id);
       if (!/^(@[A-Za-z0-9_]{3,32}|\d{3,18})$/.test(v)) { wrong(kim, "Raqamli ID yoki @username yozing"); return; }
-      dlg.close();
-      const ok = await sure({ title: a ? `${a.name || a.id}: huquqlar` : `${v}: yangi admin`, ok: "Saqlash", text: a ? "" : "Bu odam panelga kira oladi.",
-        changes: [["Rol", a ? ROLE[a.role] : "yo'q", ROLE[r]], ["Huquqlar", a ? words(new Set(a.perms)) : "yo'q", words(perms)]].filter(([, x, y]) => x !== y) });
+      const changes = [["Rol", a ? ROLE[a.role] : "yo'q", ROLE[r]], ...(a ? Object.keys(PERM).map((k) => [PERM[k][0], yes(had.has(k)), yes(perms.has(k))])
+        : [["Huquqlar", "yo'q", Object.keys(PERM).filter((k) => perms.has(k)).map((k) => PERM[k][0]).join(", ") || "faqat ko'rish"]])].filter(([, x, y]) => x !== y);
+      dlg.close(); // xabarcha oynaning ostida qolmasin
+      if (!changes.length) { toast("O'zgarish yo'q"); return; }
+      const ok = await sure({ title: a ? [who(a.name || String(a.id)), ": huquqlar"] : `${v}: yangi admin`, ok: "Saqlash",
+        text: !a ? "Bu odam panelga kira oladi." : had.has("messages") && !perms.has("messages") ? "Vaqtini belgilab qo'ygan xabarlari bo'lsa, bekor qilinadi." : "", changes });
       if (ok === null) return;
-      await busy(null, async () => { put(await api("/api/admins", { json: { who: v, role: r, perms: [...perms] } })); toast("Saqlandi"); });
+      await busy(null, async () => { const d2 = await api("/api/admins", { json: { who: v, role: r, perms: [...perms] } }); put(d2); toast(`Saqlandi${stopped(d2)}`); });
     }, "main");
     const drop = a ? btn("Adminlikdan olish", async () => {
       dlg.close();
-      if (await sure({ title: "Adminlikdan olish", text: `${a.name || a.id} panelga boshqa kira olmaydi.`, ok: "Adminlikdan olish", bad: true }) === null) return;
-      await busy(null, async () => { put(await api(`/api/admins/${a.id}`, { method: "DELETE" })); toast("Adminlikdan olindi"); });
+      if (await sure({ title: "Adminlikdan olish", text: [who(a.name || String(a.id)), " panelga boshqa kira olmaydi. Vaqtini belgilab qo'ygan xabarlari bo'lsa, ular ham bekor qilinadi."], ok: "Adminlikdan olish", bad: true }) === null) return;
+      await busy(null, async () => { const d2 = await api(`/api/admins/${a.id}`, { method: "DELETE" }); put(d2); toast(`Adminlikdan olindi${stopped(d2)}`); });
     }, "quiet") : null;
-    const dlg = dialog(h("h2", { text: a ? a.name || String(a.id) : "Yangi admin" }), kim ? field("Kim", kim, "U avval botga /start yozgan bo'lishi kerak") : null,
-      field("Rol", select(Object.keys(d.presets).map((k) => [k, ROLE[k]]), r, (v) => { r = v; perms = new Set(d.presets[v]); drawKeys(); })), about, keys, h("div", { class: "pair" }, drop || btn("Bekor qilish", () => dlg.close()), save));
+    const dlg = dialog(h("h2", null, a ? who(a.name || String(a.id)) : "Yangi admin"), kim ? field("Kim", kim, "U avval botga /start yozgan bo'lishi kerak") : null,
+      field("Rol", select(Object.keys(d.presets).map((k) => [k, ROLE[k]]), r, (v) => { r = v; perms = new Set(d.presets[v]); drawKeys(); })), about, keys, h("div", { class: "pair" }, drop || btn("Orqaga", () => dlg.close()), save));
     drawKeys();
   }
   return load(box, "/api/admins", draw);
 }
 
 const SLOTS = [["uz", "O'zbekistondan to'lovlar", "Humo yoki Uzcard: O'zbekistondagi o'yinchilar shu kartaga to'laydi"], ["xorij", "Chet eldan to'lovlar", "Rossiya va boshqa davlatlar, masalan Uzum Bank Visa. Chet el banki bankka ulangan telefon raqamini ham so'raydi"]];
+const SHORT = { uz: "O'zbekiston", xorij: "Chet el" }; // tasdiqlash jadvalida
 const CARD = [["n", "Karta raqami", "8600 1234 5678 9012", 23, "numeric"], ["o", "Karta egasi", "Ali Valiyev", 40, "text"], ["t", "Bankka ulangan telefon", "+998 90 123 45 67", 20, "tel"], ["b", "Bank", "Uzum Bank", 30, "text"]];
 function cards(body) {
   const box = h("div", { class: "stack" });
   add(body, box);
-  const last = (c) => (c && c.n ? `···· ${String(c.n).replace(/\D/g, "").slice(-4)}${c.o ? `, ${c.o}` : ""}` : "yo'q");
+  const view = (k, v) => (k === "n" ? (v || "").replace(/\D/g, "").replace(/(.{4})(?=.)/g, "$1 ") : k === "t" ? (v || "").replace(/\D/g, "").replace(/^(998)(\d\d)(\d{3})(\d\d)(\d\d)$/, "$1 $2 $3 $4 $5").replace(/^(?=.)/, "+") : (v || "").replace(/\s+/g, " ").trim()) || "yo'q"; // server ham shunday tozalaydi
   return load(box, "/api/cards", (d) => {
     const inp = {};
     const blocks = SLOTS.map(([slot, title, hint]) => {
@@ -191,7 +195,8 @@ function cards(body) {
         const n = out[slot].n.replace(/\D/g, "").length;
         if (out[slot].n && (n < 13 || n > 19)) { wrong(inp[slot].n, "Karta raqami 16 ta raqamdan iborat"); return; }
       }
-      const changes = SLOTS.map(([slot, title]) => [title, last(d.cards[slot]), last(out[slot])]);
+      const changes = SLOTS.flatMap(([slot]) => [...CARD, ["k", "Karta turi"]].map(([k, label]) => [[h("small", { text: `${SHORT[slot]}: ` }), label], view(k, (d.cards[slot] || {})[k]), view(k, out[slot][k])])).filter(([, was, now]) => was !== now);
+      if (!changes.length) { toast("O'zgarish yo'q"); return; }
       if (await sure({ title: "Kartalarni saqlash", text: "O'yinchilar yangi to'lovlarda shu kartalarni ko'radi. Raqamni yana bir bor tekshiring.", changes, ok: "Saqlash" }) === null) return;
       await busy(b, async () => { await api("/api/cards", { json: out }); toast("Kartalar saqlandi"); S.render(); });
     }, "main wide");
@@ -233,9 +238,9 @@ function coupleLock(body) {
   add(body, sheet(null, note("Hazil uchun, ikkalasi rozi bo'lsa. Qulflangan para /uncouple qila olmaydi. Bir vaqtda bitta para; hali para bo'lmasa, shu zahoti para qilinadi va eski paralari uziladi."), box));
   const draw = (d) => {
     const a = input({ inputmode: "numeric", placeholder: "Telegram ID", maxlength: 16 }), b = input({ inputmode: "numeric", placeholder: "Telegram ID", maxlength: 16 });
-    const names = d.lock.map((u) => `${u.name} (${u.id})`).join(" va ");
+    const names = d.lock.map((u, i) => [i ? " va " : null, who(u.name), ` (${u.id})`]);
     const send = async (el, json, q, done) => { if (await sure(q) !== null) await busy(el, async () => { fill(box, draw(await api("/api/couple-lock", { json }))); toast(done); }); };
-    return [d.lock.length ? [rows(d.lock.map((u) => userRow(u))), btn("Qulfni olib tashlash", (el) => send(el, { clear: true }, { title: "Qulfni olib tashlash", text: `${names} endi /uncouple qila oladi.`, ok: "Olib tashlash" }, "Qulf olib tashlandi"), "wide")] : note("Hozir hech kim qulflanmagan."),
+    return [d.lock.length ? [rows(d.lock.map((u) => userRow(u))), btn("Qulfni olib tashlash", (el) => send(el, { clear: true }, { title: "Qulfni olib tashlash", text: [names, " endi /uncouple qila oladi."], ok: "Olib tashlash" }, "Qulf olib tashlandi"), "wide")] : note("Hozir hech kim qulflanmagan."),
       h("h3", { text: d.lock.length ? "Boshqa parani qulflash" : "Parani qulflash" }), h("div", { class: "form" }, field("1-o'yinchi", a), field("2-o'yinchi", b)),
       btn("Qulflash", (el) => {
         for (const i of [a, b]) if (!/^\d+$/.test(i.value.trim())) { wrong(i, "ID raqamlardan iborat"); return null; }

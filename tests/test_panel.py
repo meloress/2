@@ -169,8 +169,11 @@ def test_balance_items_and_audit_log():
 
         r = await c.post(f"/api/users/{USER}/item", json={"item": "shield", "delta": 2}, headers=hdr)
         assert (await r.json())["qty"] == 2
-        r = await c.post(f"/api/users/{USER}/item", json={"item": "shield", "delta": -5}, headers=hdr)
-        assert (await r.json())["qty"] == 2  # manfiyga tushmaydi
+        logged = (await db.get_log(0, action="item"))[1]
+        for bad in ({"item": "shield", "delta": -5}, {"item": "mask", "delta": -1}):  # yetmaydi: o'zgarmaydi, «o'zgartirdi» deb yozilmaydi ham
+            r = await c.post(f"/api/users/{USER}/item", json=bad, headers=hdr)
+            assert r.status == 400 and "yetmaydi" in (await r.json())["error"], bad
+        assert (await db.get_log(0, action="item"))[1] == logged
         assert (await c.post(f"/api/users/{USER}/item", json={"item": "bomb", "delta": 1}, headers=hdr)).status == 400
 
         detail = await (await c.get(f"/api/users/{USER}")).json()
@@ -186,9 +189,9 @@ def test_balance_items_and_audit_log():
 def test_users_search_is_safe():
     async def s(c):
         await login(c, VIEWER)
-        for q in ["%", "_", "100%_", "ali", "@ali_uz", str(USER), "'; drop table users; --", "9" * 40]:
-            r = await c.get("/api/users", params={"q": q})
-            assert r.status == 200, q
+        for q in ["%", "_", "100%_", "ali", "@ali_uz", str(USER), "'; drop table users; --", "9" * 40, "²", "--5"]:  # ² - isdigit() da raqam, int() da xato
+            for url in ("/api/users", "/api/groups", "/api/search"):
+                assert (await c.get(url, params={"q": q})).status == 200, (url, q)
         found = await (await c.get("/api/users", params={"q": "100%_"})).json()
         assert [u["id"] for u in found["items"]] == [USER]  # % va _ oddiy belgi sifatida
         pct = await (await c.get("/api/users", params={"q": "%"})).json()
@@ -244,6 +247,7 @@ def test_admins_management():
         r = await c.post("/api/admins", json={"who": "@nobody_here", "role": "moderator"}, headers=hdr)
         assert r.status == 400
         assert (await c.post("/api/admins", json={"who": str(OTHER), "role": "god"}, headers=hdr)).status == 400
+        assert (await c.post("/api/admins", json={"who": "²", "role": "viewer"}, headers=hdr)).status == 400
         assert (await c.post("/api/admins", json={"who": str(OWNER), "role": "viewer"}, headers=hdr)).status == 400
         r = await c.post("/api/admins", json={"who": str(OTHER), "role": "viewer"}, headers=hdr)
         items = (await r.json())["items"]
@@ -475,7 +479,7 @@ def test_panel_test_chats():
         try:
             r = await c.post("/api/test-chats", json={"chats": "-100777000, -100777000\n-100777002"}, headers=hdr)
             assert r.status == 200 and (await r.json())["chats"] == [-100777002, -100777000]
-            for bad in [{"chats": "123"}, {"chats": "abc"}, {"chats": 5}, {"chats": "\n".join(str(-i) for i in range(1, 7))}]:
+            for bad in [{"chats": "123"}, {"chats": "abc"}, {"chats": "-²"}, {"chats": 5}, {"chats": "\n".join(str(-i) for i in range(1, 7))}]:
                 assert (await c.post("/api/test-chats", json=bad, headers=hdr)).status == 400, bad
             r = await c.post("/api/test-chats", json={"chats": f"-100777000\n{played}"}, headers=hdr)
             assert r.status == 200 and (await r.json())["chats"] == [played, -100777000]  # do'stlar o'ynagan sinov guruhi

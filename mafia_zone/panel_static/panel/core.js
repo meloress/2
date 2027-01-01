@@ -37,7 +37,7 @@ export async function api(path, { json, form, method } = {}) {
   if (json !== undefined) { init.headers["Content-Type"] = "application/json"; init.body = JSON.stringify(json); }
   if (form) init.body = form;
   let res;
-  try { res = await fetch(path, init); } catch (e) { throw new ApiError("Serverga ulanib bo'lmadi. Internetni tekshiring.", 0); }
+  try { res = await fetch(path, init); } catch (e) { throw new ApiError(init.method === "GET" ? "Serverga ulanib bo'lmadi. Internetni tekshiring." : "Server javobi kelmadi. Amal bajarilgan bo'lishi ham mumkin: avval natijasini tekshiring, keyin qayta bosing.", 0); }
   const data = await res.json().catch(() => ({}));
   if (res.ok) return data;
   if (S.me && res.status === 401) { S.me = null; S.ended = true; S.render(); }
@@ -158,7 +158,9 @@ export function query(defaults) {
   for (const k of Object.keys(defaults)) if (q.has(k)) st[k] = typeof defaults[k] === "number" ? Math.max(0, Math.floor(Number(q.get(k))) || 0) : q.get(k);
   const str = () => new URLSearchParams(Object.entries(st).filter(([k, v]) => v !== defaults[k]).map(([k, v]) => [k, String(v)])).toString();
   return { st, url: (api_) => { const s = str(); return s ? `${api_}${api_.includes("?") ? "&" : "?"}${s}` : api_; },
-    set(change) { Object.assign(st, "page" in change || !("page" in st) ? change : { ...change, page: 0 });
+    set(change) {
+      if (here().path !== path) return; // sahifa almashib bo'lgan: kechikkan qidiruv yangi sahifaning manzilini buzmasin
+      Object.assign(st, "page" in change || !("page" in st) ? change : { ...change, page: 0 });
       const s = str(); history.replaceState({ i: at }, "", `#${path}${s ? `?${s}` : ""}`); } };
 }
 

@@ -66,7 +66,7 @@ export function shell() {
   fill($app, h("div", { class: "app" },
     h("aside", { class: "rail" }, h("a", { class: "brand", href: "#/" }, "Admiral", h("br"), "Mafia"),
       h("label", { class: "railfind" }, icon("search", 18), q, h("kbd", { text: "/" })), nav,
-      h("a", { class: "me", href: "#/more" }, avatar(S.me.id, S.me.name), h("span", null, h("bdi", { text: S.me.name }), h("small", { text: ROLE[S.me.role] })))),
+      h("a", { class: "me", href: "#/more" }, avatar(S.me.id, S.me.name), h("span", null, who(S.me.name), h("small", { text: ROLE[S.me.role] })))),
     main, dock));
 }
 document.addEventListener("keydown", (e) => { // "/" - qidiruv
@@ -91,7 +91,7 @@ export function page({ key, lines, name, sub, tabs, fig, slim, up, low }) {
   tg("web_app_setup_back_button", { is_visible: !atHome });
   drawMenus();
   const subEl = h("p", { class: "sub" }, sub), body = h("div", { class: "body" });
-  const title = slim ? h("h1", { class: "name" }, h("bdi", { text: name })) : h("h1", { class: "big" }, lines ? lines.map((l) => h("span", { text: l })) : [h("span", { class: "wide", text: s.name }), h("span", { class: "narrow", text: s.short || s.name })]);
+  const title = slim ? h("h1", { class: "name" }, h("bdi", { text: clean(name) })) : h("h1", { class: "big" }, lines ? lines.map((l) => h("span", { text: l })) : [h("span", { class: "wide", text: s.name }), h("span", { class: "narrow", text: s.short || s.name })]);
   const setLines = (ls) => { fill(title, ls.map((l) => h("span", { text: l }))); title.style.setProperty("--n", ems(ls)); };
   if (!slim) { if (lines) setLines(lines); else { title.style.setProperty("--n", ems([s.short || s.name])); title.style.setProperty("--nw", ems([s.name])); } }
   const say = h("div", { class: "say" }, title, subEl);
@@ -111,10 +111,10 @@ export function page({ key, lines, name, sub, tabs, fig, slim, up, low }) {
     h("a", { href: `#${path}`, "aria-current": here().path === path ? "page" : null }, label, n ? h("i", { class: "badge", text: fmt(n) }) : null))) : null;
   fill(els.main, band, bar, body);
   if (bar) { const on = bar.querySelector("[aria-current]"); if (on) bar.scrollLeft = on.offsetLeft - 60; }
-  document.title = `${name || s.name} | Admiral Mafia`;
+  document.title = `${name ? clean(name) : s.name} | Admiral Mafia`;
   const head = (text, ...under) => { // ichki sahifaning sarlavhasi: ma'lumot kelganda va har yangilanishda
-    fill(say, h("h1", { class: "name" }, h("bdi", { text })), h("div", { class: "sub" }, under));
-    document.title = `${text} | Admiral Mafia`;
+    fill(say, h("h1", { class: "name" }, h("bdi", { text: clean(text) })), h("div", { class: "sub" }, under));
+    document.title = `${clean(text)} | Admiral Mafia`;
   };
   return { body, sub: subEl, lines: setLines, head };
 }
@@ -141,10 +141,9 @@ export async function load(box, path, draw, { quiet = false } = {}) {
 export const failed = (e, retry) => empty(e.message, retry ? h("button", { type: "button", class: "btn", text: "Qayta urinish", onclick: retry }) : null);
 
 // ---------- ro'yxat ----------
-const NAME = (name) => { // ko'rinmas belgilarsiz; juda uzun ism qatorni buzmasin
-  const s = [...(name || "").replace(/[\u200b\u200c\u200e\u200f\u2028-\u202f\u2060-\u206f\u3164\ufeff]/g, "").trim()];
-  return s.length > 40 ? `${s.slice(0, 39).join("")}…` : s.join("") || "Ismsiz";
-};
+/* Ko'rinmas va yozuv yo'nalishini buzadigan belgilarsiz: ismdagi U+202E butun gapni teskari qilib qo'yadi. */
+export const clean = (name) => (name || "").replace(/[\u061c\u200b\u200c\u200e\u200f\u2028-\u202f\u2060-\u206f\u3164\ufeff]/g, "").trim() || "Ismsiz";
+const NAME = (name) => { const s = [...clean(name)]; return s.length > 40 ? `${s.slice(0, 39).join("")}…` : s.join(""); }; // juda uzun ism qatorni buzmasin
 export const avatar = (id, name) => h("span", { class: "ava", "data-c": Math.abs(Number(id) || 0) % 6, "aria-hidden": "true", text: (NAME(name).match(/[\p{L}\p{N}]/u) || ["?"])[0].toUpperCase() });
 export const who = (name) => h("bdi", { class: "who", text: NAME(name) });
 export const person = (u) => h("a", { class: "ln", href: `#/users/${u.id}` }, who(u.name));
@@ -219,16 +218,17 @@ export function dialog(...kids) {
   return d;
 }
 S.onBack = () => { const d = document.querySelector("dialog[open]"); if (d) d.close(); else back(); }; // Telegramning "orqaga" tugmasi
-/* Tasdiqlash: rows - [nima, eski, yangi]. Matn so'ralsa (ask) - o'sha matn, aks holda "" qaytadi; bekor qilinsa null. */
+/* Tasdiqlash: title va text - matn yoki qismlar ro'yxati (ism gapga who() bilan kiradi), changes - [nima, eski, yangi],
+   ask - [yozuv, namuna, uzunligi]. So'ralgan matn, aks holda "" qaytadi; orqaga qaytilsa null. */
 export function sure({ title, text, changes, extra, ok, bad, ask, need }) {
   return new Promise((done) => {
     let answer = null;
-    const inp = ask ? input({ maxlength: 200, placeholder: ask[1] || "" }) : null;
+    const inp = ask ? input({ maxlength: ask[2] || 200, placeholder: ask[1] || "" }) : null;
     const form = h("form", { method: "dialog", onsubmit: (e) => { if (inp && need && !inp.value.trim()) { e.preventDefault(); wrong(inp, "To'ldiring"); return; } answer = inp ? inp.value.trim() : ""; } },
-      h("h2", { text: title }), text ? h("p", null, text) : null,
-      changes && changes.length ? h("table", { class: "diff" }, h("tbody", null, changes.map(([k, a, b]) => h("tr", null, h("th", { text: k }), h("td", null, a), h("td", { class: "to" }, b))))) : null,
+      h("h2", null, title), text ? h("p", null, text) : null,
+      changes && changes.length ? h("table", { class: "diff" }, h("tbody", null, changes.map(([k, a, b]) => h("tr", null, h("th", null, k), h("td", null, a), h("td", { class: "to" }, b))))) : null,
       extra, inp ? field(ask[0], inp) : null,
-      h("div", { class: "pair" }, h("button", { type: "button", class: "btn", text: "Bekor qilish", onclick: () => d.close() }), h("button", { type: "submit", class: `btn ${bad ? "bad" : "main"}`, text: ok })));
+      h("div", { class: "pair" }, h("button", { type: "button", class: "btn", text: "Orqaga", onclick: () => d.close() }), h("button", { type: "submit", class: `btn ${bad ? "bad" : "main"}`, text: ok })));
     const d = dialog(form);
     d.addEventListener("close", () => done(answer));
   });
@@ -260,6 +260,8 @@ export async function copy(text, done = "Nusxalandi") { try { await navigator.cl
 
 // ---------- stol: jonli o'yin ----------
 export const PHASE = { night: "Tun", day: "Kun", voting: "Ovoz berish", confirm: "Osish tasdig'i", lobby: "Ro'yxat", round: "Sirli so'z" };
+export const phase = (g, names = PHASE) => (g.phase === "night" || g.phase === "day" ? `${g.day}-${names[g.phase].toLowerCase()}` : names[g.phase]); // "3-tun": botning o'zida ham shunday
+const SHORT = { ...PHASE, voting: "Ovoz", confirm: "Tasdiq", round: "So'z" };
 export const KIND = { couple: "Para o'yini", teams: "Oq-Qora", croc: "Sirli so'z" };
 /* Qolgan vaqt: serverning soniyasi bitta umumiy soat bilan har soniyada kamayadi. */
 export const until = (left, tagName = "span", props) => h(tagName, { ...props, "data-until": left === null || left === undefined ? null : Date.now() + left * 1000, text: left === null || left === undefined ? "" : clock(left) });
@@ -283,10 +285,10 @@ export function table(g) { // kichik stol: nuqtalar - o'yinchilar
   return h("svg:svg", { class: `stol ${g.phase}`, viewBox: "-62 -62 124 124", role: "img", "aria-label": `${PHASE[g.phase]}, tirik ${g.alive}, jami ${g.total}` },
     h("svg:circle", { class: "felt", r: g.seats.length > 31 ? 32 : 40 }),
     dots.map(([x, y, r], i) => h("svg:circle", { class: g.seats[i] ? "seat" : "seat dead", cx: x.toFixed(1), cy: y.toFixed(1), r: (g.seats[i] ? r : r * 0.8).toFixed(1) })),
-    h("svg:text", { class: "ph", y: g.left === null ? 4 : -9 }, g.phase === "night" || g.phase === "day" ? `${PHASE[g.phase]} ${g.day}` : { voting: "Ovoz", confirm: "Tasdiq", lobby: "Ro'yxat", round: "So'z" }[g.phase]),
+    h("svg:text", { class: "ph", y: g.left === null ? 4 : -9 }, phase(g, SHORT)),
     until(g.left, "svg:text", { class: "cl", y: 15 }));
 }
 export function tableCard(g) {
-  const sub = g.kind === "croc" ? `${g.host.name} tushuntiryapti` : g.phase === "lobby" ? `${fmt(g.total)} kishi yozildi` : `${g.alive} tirik, ${g.total - g.alive} o'lgan`;
-  return h("a", { class: "tcard", href: `#/live/${g.chat_id}` }, table(g), h("bdi", { class: "who", text: g.title }), h("small", { text: sub }), KIND[g.kind] && g.kind !== "croc" ? tag(KIND[g.kind]) : null);
+  const sub = g.kind === "croc" ? [who(g.host.name), " tushuntiryapti"] : g.phase === "lobby" ? `${fmt(g.total)} kishi yozildi` : `${g.alive} tirik, ${g.total - g.alive} o'lgan`;
+  return h("a", { class: "tcard", href: `#/live/${g.chat_id}` }, table(g), who(g.title), h("small", null, sub), KIND[g.kind] && g.kind !== "croc" ? tag(KIND[g.kind]) : null);
 }
