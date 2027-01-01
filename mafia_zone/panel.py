@@ -212,11 +212,15 @@ def page_arg(req: web.Request) -> int:
         return 0
 
 
-def path_int(req: web.Request, key: str) -> int:
+def path_int(req: web.Request, key: str, hi: int = 2 ** 63 - 1) -> int:
+    """hi - ustun sig'imi: undan katta son bazada bo'lishi mumkin emas (Postgres xato berardi)."""
     try:
-        return int(req.match_info[key])
+        n = int(req.match_info[key])
     except (KeyError, ValueError):
         raise NotFound()
+    if abs(n) > hi:
+        raise NotFound()
+    return n
 
 
 def iso(t: datetime | None) -> str | None:
@@ -772,6 +776,86 @@ async def api_group_leave(req: web.Request) -> web.Response:
     if not left:
         raise Bad("Guruhdan chiqib bo'lmadi: bot allaqachon chiqarilgan bo'lishi mumkin")
     return ok()
+
+
+# ---------- to'lovlar ----------
+INT4 = 2 ** 31 - 1  # o'sib boruvchi id ustunlari
+
+
+async def need_order(req: web.Request) -> db.CardOrder:
+    need(req, "payments")
+    o = await db.get_card_order(path_int(req, "oid", INT4))
+    if not o:
+        raise NotFound("Bunday to'lov yo'q")
+    return o
+
+
+async def api_payments(req: web.Request) -> web.Response:
+    need(req, "payments")
+    kind, page = req.query.get("kind", "wait"), page_arg(req)
+    if kind != "stars" and kind not in panel_stats.STATUSES:
+        kind = "all"
+    user = as_int(req.query["user"], 1, 10 ** 15, "Foydalanuvchi") if req.query.get("user") else None
+    return paged(*await panel_stats.payments(kind, user, page), page, kind=kind)
+
+
+async def api_payment(req: web.Request) -> web.Response:
+    return ok(await panel_stats.payment((await need_order(req)).id))
+
+
+def image_type(data: bytes) -> str | None:
+    """Faqat haqiqiy rasm (birinchi baytlari bo'yicha): boshqa fayl panel manzilidan hech qachon berilmaydi."""
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    return "image/webp" if data[:4] == b"RIFF" and data[8:12] == b"WEBP" else None
+
+
+async def api_payment_check(req: web.Request) -> web.Response:
+    """Chek rasmi (bot Telegramdan oladi, panelda saqlanmaydi)."""
+    o = await need_order(req)
+    if not o.check_file:
+        raise NotFound("Chek yuborilmagan")
+    f = await runner._call(BOT.download, o.check_file) if BOT else None  # 20 MB dan katta yoki o'chgan - None
+    if f is None:
+        raise NotFound("Chekni Telegramdan olib bo'lmadi")
+    data = f.read()
+    if not (kind := image_type(data)):
+        return web.json_response({"error": "Chek rasm emas (masalan PDF). Uni botda oching."}, status=415)
+    return web.Response(body=data, content_type=kind)
+
+
+async def api_payment_check_send(req: web.Request) -> web.Response:
+    """Chekni (PDF ham) bot shu adminning shaxsiy chatiga yuboradi."""
+    o = await need_order(req)
+    if not BOT or not o.check_file:
+        raise Bad("Chek yuborilmagan")
+    kw = {"caption": texts.order_no(o.id)}
+    if not (await runner._call(BOT.send_photo, req["uid"], o.check_file, **kw) or await runner._call(BOT.send_document, req["uid"], o.check_file, **kw)):
+        raise Bad("Bot sizga yoza olmadi: botni ochib /start bosing")
+    return ok()
+
+
+async def api_payment_decide(req: web.Request) -> web.Response:
+    """{"decision": "1" - tasdiq | "n" | "s" | "c" - rad sababi}. Bot tugmasi bilan bitta funksiya: bir marta ishlaydi."""
+    from . import handlers
+    o = await need_order(req)
+    if req["uid"] in (o.payer, o.target) and "owner" not in req["perms"]:
+        raise Forbidden("O'zingizning to'lovingizni o'zingiz hal qila olmaysiz: buni bosh admin qiladi")
+    why = (await body(req)).get("decision")
+    if why != "1" and (not isinstance(why, str) or why not in texts.REJECT_WHY):
+        raise Bad("Qarorni tanlang")
+    if err := await handlers.decide_order(o, req["uid"], why):
+        raise Bad(err)
+    if BOT:
+        runner.spawn(handlers.order_told(BOT, o, why))
+    return ok(await panel_stats.payment(o.id))
+
+
+async def api_income(req: web.Request) -> web.Response:
+    need(req, "payments")
+    return ok(await panel_stats.income())
 
 
 # ---------- iqtisod ----------
@@ -1378,6 +1462,12 @@ def make_app() -> web.Application:
     r.add_get("/api/groups/{chat}/players", api_group_players)
     r.add_post("/api/groups/{chat}/settings", api_group_settings)
     r.add_post("/api/groups/{chat}/leave", api_group_leave)
+    r.add_get("/api/payments", api_payments)
+    r.add_get("/api/payments/{oid}", api_payment)
+    r.add_post("/api/payments/{oid}", api_payment_decide)
+    r.add_get("/api/payments/{oid}/check", api_payment_check)
+    r.add_post("/api/payments/{oid}/check", api_payment_check_send)
+    r.add_get("/api/income", api_income)
     r.add_get("/api/economy", api_economy)
     r.add_post("/api/economy", api_economy_save)
     r.add_get("/api/cards", api_cards)

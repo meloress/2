@@ -1,12 +1,19 @@
 """Panel uchun faqat o'qiydigan so'rovlar: umumiy qidiruv, shubhali o'tkazmalar.
 Pul va holatni o'zgartiradigan hamma narsa db.py da qoladi."""
 import re
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import case, func, select
+from sqlalchemy import case, func, literal, select, union_all
 
 from . import db
-from .db import CardOrder, Group, Session, Transfer, User
+from .db import CardOrder, Group, Payment, Session, Transfer, User
+
+TZ = timezone(db.TASHKENT)
+
+
+def today() -> datetime:
+    """Toshkent bo'yicha bugungi kun boshi."""
+    return datetime.now(TZ).replace(hour=0, minute=0, second=0, microsecond=0)
 
 
 async def people(s, ids) -> dict[int, str]:
@@ -20,10 +27,85 @@ def who(uid: int | None, names: dict[int, str]) -> dict | None:
     return {"id": uid, "name": names.get(uid) or str(uid)} if uid else None
 
 
-# ---------- to'lovlar ----------
-def order_row(o: CardOrder, names: dict[int, str]) -> dict:
-    return {"id": o.id, "kind": "card", "at": db._aware(o.created_at).isoformat(), "payer": who(o.payer, names), "target": who(o.target, names),
-            "diamonds": o.diamonds, "pro_tier": o.pro_tier, "amount": o.amount, "status": o.status, "reason": o.reason}
+# ---------- to'lovlar: karta buyurtmalari (so'm) va Telegram Stars ----------
+CARD, STARS = ("pro_card", "diamonds_card"), ("stars", "diamonds_stars")  # Payment.method: haqiqiy pul (qolganlari - olmosga Pro, sovg'a)
+STATUSES = {"wait": ("paid",), "approved": ("approved",), "rejected": ("rejected",), "unpaid": ("new", "cancelled", "expired"),
+            "all": ("paid", "approved", "rejected")}
+
+
+async def order_rows(s, orders: list[CardOrder]) -> list[dict]:
+    """dup - shu chek (rasm) yuborilgan boshqa buyurtma."""
+    names = await people(s, {x for o in orders for x in (o.payer, o.target, o.admin_id)})
+    same: dict[str, list[int]] = {}
+    for oid, uid in (await s.execute(select(CardOrder.id, CardOrder.check_uid).where(
+            CardOrder.check_uid.in_({o.check_uid for o in orders if o.check_uid})).order_by(CardOrder.id))).all():
+        same.setdefault(uid, []).append(oid)
+    return [{"id": o.id, "kind": "card", "at": db._aware(o.created_at).isoformat(), "payer": who(o.payer, names), "target": who(o.target, names),
+             "diamonds": o.diamonds, "pro_tier": o.pro_tier, "amount": o.amount, "status": o.status, "reason": o.reason,
+             "admin": who(o.admin_id, names), "has_check": bool(o.check_file),
+             "dup": next((i for i in same.get(o.check_uid, ()) if i != o.id), None)} for o in orders]
+
+
+async def payments(kind: str, user: int | None, page: int, size: int = 20) -> tuple[list[dict], int]:
+    """kind: STATUSES kaliti yoki "stars". Kutayotganlar - eng ko'p kutgani birinchi, qolganlari - yangisi birinchi."""
+    parts = []
+    if kind != "stars":
+        q = select(literal("card").label("kind"), CardOrder.id.label("id"), CardOrder.created_at.label("at")).where(CardOrder.status.in_(STATUSES[kind]))
+        parts.append(q.where((CardOrder.payer == user) | (CardOrder.target == user)) if user else q)
+    if kind in ("all", "stars"):
+        q = select(literal("stars").label("kind"), Payment.id.label("id"), Payment.created_at.label("at")).where(Payment.method.in_(STARS))
+        parts.append(q.where(Payment.user_id == user) if user else q)
+    u = union_all(*parts).subquery()
+    async with Session() as s:
+        total = await s.scalar(select(func.count()).select_from(u))
+        keys = (await s.execute(select(u.c.kind, u.c.id).order_by(*((u.c.at, u.c.id) if kind == "wait" else (u.c.at.desc(), u.c.id.desc())))
+                                .offset(page * size).limit(size))).all()
+        cards = await order_rows(s, list(await s.scalars(select(CardOrder).where(CardOrder.id.in_([i for k, i in keys if k == "card"])))))
+        stars = list(await s.scalars(select(Payment).where(Payment.id.in_([i for k, i in keys if k == "stars"]))))
+        names = await people(s, {p.user_id for p in stars})
+    rows = {("card", r["id"]): r for r in cards}
+    for p in stars:  # diamonds_stars: days = olmos soni
+        gems = p.method == "diamonds_stars"
+        rows["stars", p.id] = {"id": p.id, "kind": "stars", "at": db._aware(p.created_at).isoformat(), "payer": who(p.user_id, names),
+                               "diamonds": p.days if gems else None, "pro_days": None if gems else p.days, "amount": p.amount}
+    return [rows[k, i] for k, i in keys], int(total or 0)
+
+
+async def payment(oid: int) -> dict | None:
+    """Bitta karta buyurtmasi: to'lovchi avval necha marta to'lagan va navbatdagi kutayotgan chek."""
+    async with Session() as s:
+        o = await s.get(CardOrder, oid)
+        if not o:
+            return None
+        before = await s.scalar(select(func.count()).select_from(Payment).where(Payment.user_id == o.payer, Payment.method.in_(CARD + STARS),
+                                                                                func.coalesce(Payment.charge_id, "") != f"card:{oid}"))
+        nxt = await s.scalar(select(CardOrder.id).where(CardOrder.status == "paid", CardOrder.id != oid).order_by(CardOrder.created_at, CardOrder.id).limit(1))
+        return {"item": {**(await order_rows(s, [o]))[0], "paid_before": int(before or 0)}, "next": nxt}
+
+
+async def income() -> dict:
+    """Haqiqiy tushum: karta - so'm, Stars - alohida (qo'shilmaydi). Kun va oylar Toshkent bo'yicha."""
+    t = today()
+    month = t.replace(day=1)
+    since = {"today": t, "week": t - timedelta(days=6), "month": month, "total": None}
+    zero = lambda: {"som": 0, "stars": 0}
+    out = {cur: dict.fromkeys((*since, "last_month"), 0) for cur in zero()}
+    days = {(t - timedelta(days=i)).strftime("%d.%m"): zero() for i in range(29, -1, -1)}
+    first, last, months = t - timedelta(days=29), (month - timedelta(days=1)).strftime("%Y-%m"), {}
+    async with Session() as s:  # ponytail: hamma to'lov xotirada sanaladi; yuz minglab bo'lsa - GROUP BY kerak
+        rows = (await s.execute(select(Payment.method, Payment.amount, Payment.created_at).where(Payment.method.in_(CARD + STARS)))).all()
+    for method, amount, at in rows:
+        cur, at = "som" if method in CARD else "stars", db._aware(at).astimezone(TZ)
+        for k, frm in since.items():
+            if not frm or at >= frm:
+                out[cur][k] += amount
+        key = at.strftime("%Y-%m")
+        out[cur]["last_month"] += amount if key == last else 0
+        months.setdefault(key, zero())[cur] += amount
+        if at >= first:
+            days[at.strftime("%d.%m")][cur] += amount
+    months.setdefault(t.strftime("%Y-%m"), zero())
+    return {**out, "days": [{"date": d, **v} for d, v in days.items()], "months": [{"month": m, **months[m]} for m in sorted(months)[-12:]]}
 
 
 # ---------- bitta qidiruv: odam, guruh, to'lov raqami (TOP-123) ----------
@@ -42,7 +124,7 @@ async def search(q: str, payments: bool) -> dict:
             .order_by(Group.bot_ok.desc(), Group.created_at).limit(5))]
         m = re.fullmatch(r"(?:top-?|#)?(\d{1,9})", q, re.I)
         if payments and m and (o := await s.get(CardOrder, int(m[1]))):
-            out["payments"] = [order_row(o, await people(s, (o.payer, o.target)))]
+            out["payments"] = await order_rows(s, [o])
     return out
 
 

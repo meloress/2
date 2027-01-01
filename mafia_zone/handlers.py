@@ -1890,33 +1890,49 @@ async def cb_order_admin(cq: CallbackQuery):
     o = await db.get_card_order(int(oid)) if oid.isdigit() else None
     if not o or (why != "1" and why not in texts.REJECT_WHY):
         return await cq.answer()
-    if why == "1":
-        try:
-            done = await db.approve_card_order(o.id, cq.from_user.id)
-        except LookupError:  # qabul qiluvchi bazada yo'q: hech narsa o'zgarmadi, buyurtma hali "paid"
-            log.exception("karta buyurtmasi tasdiqlanmadi: order=%s", o.id)
-            return await alert(cq, texts.WALLET_NO_USER)
-    else:
-        done = o if await db.move_card_order(o.id, "paid", "rejected", admin_id=cq.from_user.id, reason=why) else None
-    if not done:
-        return await alert(cq, texts.ORDER_DONE_ALREADY)
+    if err := await decide_order(o, cq.from_user.id, why):
+        return await alert(cq, err)
     admin = texts.mention(cq.from_user.id, cq.from_user.full_name).replace(texts.USER_MARK, "")
     await _call(cq.message.edit_caption, caption=texts.order_admin_done(cq.message.html_text, None if why == "1" else why,
                                                                         admin))
     await cq.answer()
-    await _card_state(cq.bot, o, "approved" if why == "1" else "rejected", "" if why == "1" else texts.REJECT_TELL[why])
+    await order_told(cq.bot, o, why)
+
+
+async def decide_order(o: db.CardOrder, admin: int, why: str) -> str | None:
+    """Karta cheki bo'yicha qaror - botdagi tugma ham, panel ham shu yerdan o'tadi. why: "1" - tasdiq (olmos yoki Pro
+    tushadi), n / s / c - rad (texts.REJECT_WHY). Xato matni yoki None (bo'ldi; to'lovchiga xabar - order_told)."""
+    if why == "1":
+        try:
+            done = await db.approve_card_order(o.id, admin)
+        except LookupError:  # qabul qiluvchi bazada yo'q: hech narsa o'zgarmadi, buyurtma hali "paid"
+            log.exception("karta buyurtmasi tasdiqlanmadi: order=%s", o.id)
+            return texts.WALLET_NO_USER
+    else:
+        done = await db.move_card_order(o.id, "paid", "rejected", admin_id=admin, reason=why)
+    if not done:
+        return texts.ORDER_DONE_ALREADY
+    what = f"Pro {o.pro_tier}" if o.pro_tier else f"{o.diamonds} olmos"
+    await db.log_action(admin, "payment", o.id, (f"tasdiqlandi: {what}, " if why == "1" else f"rad etildi ({texts.REJECT_TELL[why]}): {what}, ")
+                        + f"{o.amount} so'm")
+    return None
+
+
+async def order_told(bot: Bot, o: db.CardOrder, why: str) -> None:
+    """Qarordan keyin: to'lovchidagi karta holati va xabarlar (sovg'a bo'lsa - qabul qiluvchiga ham)."""
+    await _card_state(bot, o, "approved" if why == "1" else "rejected", "" if why == "1" else texts.REJECT_TELL[why])
     if why != "1":
-        return await send(cq.bot, o.payer, texts.order_rejected(o, why))
+        return await send(bot, o.payer, texts.order_rejected(o, why))
     if o.pro_tier:  # Pro buyurtmasi: muddat db.approve_card_order da uzaytirildi
-        return await send(cq.bot, o.payer, texts.pro_done(pro.until(o.target), o.pro_tier))
+        return await send(bot, o.payer, texts.pro_done(pro.until(o.target), o.pro_tier))
     payer = await db.get_user(o.payer)
     if o.target != o.payer:  # sovg'a: to'lovchiga va qabul qiluvchiga
         t = await db.get_user(o.target)
-        await send(cq.bot, o.payer, texts.diamonds_paid(o.diamonds, texts.mention(o.target, t.full_name if t else "?")))
-        await send(cq.bot, o.target, texts.got_money(texts.mention(o.payer, payer.full_name if payer else "?"),
-                                                     o.diamonds, "diamonds"))
+        await send(bot, o.payer, texts.diamonds_paid(o.diamonds, texts.mention(o.target, t.full_name if t else "?")))
+        await send(bot, o.target, texts.got_money(texts.mention(o.payer, payer.full_name if payer else "?"),
+                                                  o.diamonds, "diamonds"))
     else:
-        await send(cq.bot, o.payer, texts.diamonds_paid(o.diamonds))
+        await send(bot, o.payer, texts.diamonds_paid(o.diamonds))
 
 
 @router.message(Command("panel"), PRIVATE)
