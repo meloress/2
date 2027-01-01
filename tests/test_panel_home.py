@@ -1,5 +1,4 @@
 """Panel: bosh sahifa (e'tibor kerak, raqamlar), o'yin tahlili, jonli stollar (Sirli so'z ham), guruhning hamma sozlamasi, zaxira."""
-import asyncio
 import time
 from datetime import datetime, timedelta, timezone
 
@@ -9,7 +8,7 @@ from sqlalchemy import delete, update
 from mafia_zone import backup, broadcast, config, crocodile, db, moderation, panel, runner, texts
 from mafia_zone.engine.game import Game
 from tests.test_access import AnyBot
-from tests.test_panel import MOD, OTHER, OWNER, USER, VIEWER, login, run
+from tests.test_panel import MOD, OTHER, OWNER, USER, VIEWER, login, run, until
 
 CHAT = -100_700_1
 
@@ -245,9 +244,9 @@ def test_backup_from_the_panel():
             assert d["hour"] == config.BACKUP_HOUR and d["day"] == config.BACKUP_DAY
             for n in (1, 2):
                 assert (await c.post("/api/backup", json={}, headers=hdr)).status == 200
-                await asyncio.sleep(0.05)
-                assert sent[-1] == [OWNER] and len(sent) == n  # faqat so'ragan egaga
-            assert panel.BOT.sent[-1][:2] == (OWNER, texts.BACKUP_FAIL)  # ikkinchisi yetmadi - bot aytadi
+                await until(lambda: len(sent) == n)
+                assert sent[-1] == [OWNER]  # faqat so'ragan egaga
+            await until(lambda: [x[:2] for x in panel.BOT.sent] == [(OWNER, texts.BACKUP_FAIL)])  # ikkinchisi yetmadi - bot aytadi
             assert (await db.get_log(0, action="backup"))[1] == 2
         finally:
             backup.send_backup = old

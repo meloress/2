@@ -59,6 +59,15 @@ def run(scenario):
     asyncio.run(go())
 
 
+async def until(ready) -> None:
+    """Fondagi ish tugashini kutadi: vaqtni emas, holatni (band kompyuterda ham bir xil ishlaydi)."""
+    for _ in range(2000):
+        if ready():
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError("kutilgan holat bo'lmadi")
+
+
 async def login(c: TestClient, uid: int) -> str:
     """Kirish havolasi orqali sessiya; CSRF tokenni qaytaradi."""
     tok = panel.make_token("login", uid, 60)

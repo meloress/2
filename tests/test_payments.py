@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from aiogram.exceptions import TelegramBadRequest
 
 from mafia_zone import db, handlers, panel, pro, texts
-from tests.test_panel import MOD, OTHER, OWNER, USER, login, run
+from tests.test_panel import MOD, OTHER, OWNER, USER, login, run, until
 
 CASHIER = 8_100_012
 JPEG, PDF = b"\xff\xd8\xff\xe0" + b"x" * 50, b"%PDF-1.7 chek"
@@ -28,10 +28,7 @@ async def _cashier(c) -> dict:
 
 async def _told(chat: int) -> list[str]:
     """Fondagi xabarlar ketguncha kutadi."""
-    for _ in range(50):
-        if any(x[0] == chat for x in panel.BOT.sent):
-            break
-        await asyncio.sleep(0.01)
+    await until(lambda: any(x[0] == chat for x in panel.BOT.sent))
     return [x[1] for x in panel.BOT.sent if x[0] == chat]
 
 

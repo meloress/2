@@ -11,7 +11,7 @@ from aiohttp import FormData
 from sqlalchemy import delete, select, update
 
 from mafia_zone import broadcast, db, handlers, panel
-from tests.test_panel import OTHER, OWNER, USER, VIEWER, FakeBot, login, run
+from tests.test_panel import OTHER, OWNER, USER, VIEWER, FakeBot, login, run, until
 
 
 class Bot(FakeBot):
@@ -64,11 +64,7 @@ def at(**kw) -> str:
 
 
 async def idle():
-    for _ in range(300):
-        if broadcast.RUNNING["id"] is None:
-            return
-        await asyncio.sleep(0.01)
-    raise AssertionError("e'lon tugamadi")
+    await until(lambda: broadcast.RUNNING["id"] is None)
 
 
 async def row(bid: int) -> db.Broadcast:
@@ -128,14 +124,12 @@ def test_interrupted_is_resumed_without_repeats():
         hdr = {"X-CSRF": await login(c, OWNER)}
         bot.gate = (2, asyncio.Event())  # ikkitasi ketgach to'xtaydi
         bid = (await (await c.post("/api/broadcast", data=form(), headers=hdr)).json())["id"]
-        for _ in range(200):
-            if len(bot.sent) == 2:
-                break
-            await asyncio.sleep(0.01)
+        await until(lambda: len(bot.sent) == 2)
         other = await c.post("/api/broadcast", data=form(), headers=hdr)
         assert other.status == 400 and "hali" in (await other.json())["error"]  # bir vaqtda bitta
-        broadcast.RUNNING["task"].cancel()  # deploy: jarayon o'chirildi
-        await asyncio.sleep(0.05)
+        task = broadcast.RUNNING["task"]
+        task.cancel()  # deploy: jarayon o'chirildi
+        await asyncio.wait([task])
         assert (await row(bid)).status == "interrupted"  # "done" emas
         bot.gate = None
         r = await c.post(f"/api/broadcast/{bid}/resume", json={}, headers=hdr)
@@ -317,10 +311,7 @@ def test_bot_broadcast_asks_first():
         assert not bot.sent and gone.said[0]
         await handlers.cb_broadcast(_press("bc:1", src))
         await idle()
-        for _ in range(100):  # natija bazadan o'qilgach alohida keladi
-            if bot.sent[-1][0] == OWNER:
-                break
-            await asyncio.sleep(0.02)
+        await until(lambda: bot.sent[-1][0] == OWNER)  # natija bazadan o'qilgach alohida keladi
         assert sorted(x[0] for x in bot.sent if x[1] == ("copy", OWNER, 77)) == sorted(users)
         assert bot.sent[-1][0] == OWNER and f"{len(users)}/{len(users)}" in bot.sent[-1][1]  # natija
         items, total = await broadcast.history(0)
