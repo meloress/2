@@ -444,7 +444,11 @@ async def api_user(req: web.Request) -> web.Response:
     inv = {i.item: i for i in await db.inventory(uid)}
     p = await db.partner(uid)
     pu = await db.get_user(p) if p else None
-    return ok({**user_row(u), "created_at": iso(u.created_at), "last_seen": iso(u.last_seen),
+    ban = None
+    if u.banned:
+        last = (await db.get_log(0, 1, action="ban", target=uid))[0]  # kim, qachon, nima uchun
+        ban = {"until": iso(u.ban_until), **({k: last[0][k] for k in ("at", "admin", "details")} if last else {})}
+    return ok({**user_row(u), "ban": ban, "created_at": iso(u.created_at), "last_seen": iso(u.last_seen),
                "rank": texts.rank(u.wins), "admin_role": await db.panel_role(uid),
                "partner": {"id": p, "name": pu.full_name if pu else str(p)} if p else None,
                "items": [{"code": c, "name": n, "qty": inv[c].qty if c in inv else 0,
@@ -553,12 +557,15 @@ async def api_ban(req: web.Request) -> web.Response:
     if not isinstance(banned, bool):
         raise Bad("Noto'g'ri so'rov")
     reason = as_str(d.get("reason"), 200, "Sabab")
+    days = as_int(d.get("days", 0), 0, 3650, "Kun")  # 0 - butunlay
+    until = db.now() + timedelta(days=days) if banned and days else None
     if await db.panel_role(uid):
         raise Bad("Adminni ban qilib bo'lmaydi. Avval adminlikdan oling.")
-    if not await db.set_banned(uid, banned):
+    if not await db.set_banned(uid, banned, until):
         raise NotFound("Foydalanuvchi topilmadi")
-    await audit(req, "ban" if banned else "unban", uid, reason)
-    return ok({"banned": banned})
+    how = f"{days} kunga" if days else "butunlay"
+    await audit(req, "ban" if banned else "unban", uid, (f"{how}: {reason}" if reason else how) if banned else reason)
+    return ok({"banned": banned, "ban_until": iso(until)})
 
 
 # ---------- o'yinlar ----------
@@ -1330,6 +1337,21 @@ def make_app() -> web.Application:
     r.add_post("/api/broadcast", api_broadcast_send)
     r.add_post("/api/broadcast/{bid}/cancel", api_broadcast_cancel)
     return app
+
+
+async def tick(bot: Bot | None) -> None:
+    """Har daqiqa: muddati tugagan banlar ochiladi."""
+    for uid in await db.unban_expired():
+        await db.log_action(0, "unban", uid, "muddati tugadi")
+
+
+async def loop(bot: Bot) -> None:
+    while True:
+        try:
+            await tick(bot)
+        except Exception:
+            log.exception("panel: daqiqalik ish")
+        await asyncio.sleep(60)
 
 
 async def start(bot: Bot) -> web.AppRunner | None:

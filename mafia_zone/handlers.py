@@ -214,6 +214,7 @@ async def cmd_testgame(msg: Message, bot: Bot, command: CommandObject):
     settings = await db.group_settings(msg.chat.id, msg.chat.title or "")  # haqiqiy o'yindagi vaqtlar
     r = Runner(bot, msg.chat.id, settings, msg.chat.title or "")
     r.add_bots(n - 1)
+    await db.log_action(msg.from_user.id, "testgame", msg.chat.id, f"{n - 1} ta bot bilan")
     await r.open_lobby()
     await msg.answer(f"🧪 Test o'yin: {n - 1} ta 🤖 bot qo'shildi. «Qo'shilish» ni bosing, keyin /start.")
 
@@ -304,6 +305,7 @@ async def cmd_kick(msg: Message, command: CommandObject):
     # guruhda o'yinchi o'zi /leave qilgandagidek ko'rinadi (egasining talabi): "shaharni tashlab qochdi" + "o'yindan chiqdi"
     name = r.game.get(uid).name if r.game else dict(r.members).get(uid, "?")
     await r.leave(uid)
+    await db.log_action(msg.from_user.id, "kick", uid, f"{r.title or msg.chat.id}: {name}")
     await msg.answer(texts.left_game(uid, name))
 
 
@@ -1571,6 +1573,7 @@ def gift_kb(demo: str = "") -> Kb:
 async def cmd_giftdemo(msg: Message, bot: Bot):
     """Bot egasi uchun sinov qutisi: hammasi haqiqiydek (bir marta ochiladi), lekin hech narsa berilmaydi."""
     from . import panel
+    await db.log_action(msg.from_user.id, "gift_demo", msg.from_user.id, "botdan")
     await send(bot, msg.chat.id, texts.GIFT_PM, gift_kb(panel.make_token("giftdemo", msg.from_user.id, panel.GIFT_DEMO_TTL)))
 
 
@@ -1875,6 +1878,7 @@ async def cmd_orders_chat(msg: Message):
     """Bot egasi: guruhda /cheklar - karta cheklari shu guruhga keladi; botning shaxsiy chatida - yana shaxsiyga."""
     chat = msg.chat.id if msg.chat.type != "private" else None
     await db.save_settings({"orders_chat": chat})
+    await db.log_action(msg.from_user.id, "orders_chat", chat or "", (msg.chat.title or "") if chat else "shaxsiy chat")
     await msg.answer(texts.ORDERS_HERE if chat else texts.ORDERS_PM)
 
 
@@ -1964,6 +1968,7 @@ async def cmd_broadcast(msg: Message, bot: Bot, command: CommandObject):
 async def cmd_backup(msg: Message):
     """Bot egasi: baza zaxirasi hozir (har kecha o'zi ham keladi - backup.backup_loop)."""
     from . import backup
+    await db.log_action(msg.from_user.id, "backup", "", "botdan")
     await msg.answer(texts.BACKUP_WAIT)
 
     async def run():
@@ -1983,6 +1988,8 @@ async def cmd_ban(msg: Message, command: CommandObject):
     if not (command.args or "").strip().isdigit():
         return await msg.answer(f"/{command.command} <telegram_id>")
     ok = await db.set_banned(int(command.args), command.command == "ban")
+    if ok:
+        await db.log_action(msg.from_user.id, command.command, int(command.args), "botdan")
     await msg.answer("✅" if ok else "Topilmadi")
 
 
@@ -1992,7 +1999,11 @@ async def cmd_give(msg: Message, command: CommandObject):
         uid, dollars, *rest = map(int, (command.args or "").split())
     except ValueError:
         return await msg.answer("/give <telegram_id> <dollar> [olmos]")
-    await db.add_balance(uid, dollars, rest[0] if rest else 0)
+    gems = rest[0] if rest else 0
+    if not await db.get_user(uid):
+        return await msg.answer("Topilmadi")
+    await db.add_balance(uid, dollars, gems)
+    await db.log_action(msg.from_user.id, "balance", uid, f"{dollars:+d} dollars" + (f", {gems:+d} diamonds" if gems else "") + ", botdan")
     await msg.answer("✅")
 
 

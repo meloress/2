@@ -409,7 +409,7 @@ def test_card_order_check_photo_to_admin_approves_once():
             # /cheklar: cheklar guruhga boradi (shaxsiyga emas); guruhga yetmasa - egalarga shaxsiy
             reach[0] = True
             said = []
-            gmsg = SimpleNamespace(chat=SimpleNamespace(id=-5551, type="supergroup"),
+            gmsg = SimpleNamespace(chat=SimpleNamespace(id=-5551, type="supergroup", title="Cheklar"), from_user=SimpleNamespace(id=admin),
                                    answer=lambda t, **kw: asyncio.sleep(0, said.append(t)))
             await handlers.cmd_orders_chat(gmsg)
             assert config.ORDERS_CHAT == -5551 and said[-1] == texts.ORDERS_HERE
@@ -421,7 +421,7 @@ def test_card_order_check_photo_to_admin_approves_once():
             await handlers.cb_card(c(payer, "gc:7:0", log))
             await handlers.on_check(photo(payer, log, same="U7"))
             assert [x[0] for x in photos[n:]] == [-5551, admin]
-            await handlers.cmd_orders_chat(SimpleNamespace(chat=SimpleNamespace(id=admin, type="private"),
+            await handlers.cmd_orders_chat(SimpleNamespace(chat=SimpleNamespace(id=admin, type="private"), from_user=SimpleNamespace(id=admin),
                                                            answer=lambda t, **kw: asyncio.sleep(0, said.append(t))))
             assert config.ORDERS_CHAT is None and said[-1] == texts.ORDERS_PM
         finally:

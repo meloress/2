@@ -43,6 +43,7 @@ class User(Base):
     wins: Mapped[int] = mapped_column(Integer, default=0)
     last_bonus_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     banned: Mapped[bool] = mapped_column(Boolean, default=False)
+    ban_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # vaqtinchalik ban shu vaqtda ochiladi; None - butunlay
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     last_seen: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # migratsiya: _migrate()
     leave_date: Mapped[str | None] = mapped_column(String(10))  # o'yindan chiqishlar: kun (Toshkent)
@@ -581,7 +582,9 @@ COLUMNS = [("users", "last_seen", "TIMESTAMP WITH TIME ZONE"), ("users", "leave_
            ("users", "pro_tier", "INTEGER"), ("users", "title", "VARCHAR(64)"),
            ("card_orders", "msg_id", "BIGINT"), ("card_orders", "pro_tier", "INTEGER"), ("users", "gender", "VARCHAR(1)"), ("groups", "invite", "VARCHAR(128) NOT NULL DEFAULT ''"),
            ("groups", "bot_ok", "BOOLEAN NOT NULL DEFAULT TRUE"),
-           ("panel_admins", "perms", "JSONB")]
+           ("panel_admins", "perms", "JSONB"), ("users", "ban_until", "TIMESTAMP WITH TIME ZONE"),
+           ("broadcasts", "media", "VARCHAR(256)"), ("broadcasts", "send_at", "TIMESTAMP WITH TIME ZONE"),
+           ("broadcasts", "recalled", "INTEGER NOT NULL DEFAULT 0")]
 
 
 def _migrate(conn) -> None:
@@ -820,10 +823,19 @@ async def rob_dollars(victim: int, thief: int) -> int:
         return amount
 
 
-async def set_banned(uid: int, banned: bool) -> bool:
+async def set_banned(uid: int, banned: bool, until: datetime | None = None) -> bool:
+    """until - vaqtinchalik ban tugashi (None - butunlay)."""
     async with Session.begin() as s:
-        r = await s.execute(update(User).where(User.telegram_id == uid).values(banned=banned))
+        r = await s.execute(update(User).where(User.telegram_id == uid)
+                            .values(banned=banned, ban_until=until if banned else None))
         return r.rowcount == 1
+
+
+async def unban_expired() -> list[int]:
+    """Muddati tugagan vaqtinchalik banlar ochiladi (panel.tick, har daqiqa). Kimlar ochilgani qaytadi."""
+    async with Session.begin() as s:
+        return list((await s.scalars(update(User).where(User.banned.is_(True), User.ban_until <= now())
+                                     .values(banned=False, ban_until=None).returning(User.telegram_id))).all())
 
 
 async def all_user_ids() -> list[int]:
@@ -1460,9 +1472,21 @@ class Broadcast(Base):
     sent: Mapped[int] = mapped_column(Integer, default=0)
     blocked: Mapped[int] = mapped_column(Integer, default=0)
     failed: Mapped[int] = mapped_column(Integer, default=0)
-    status: Mapped[str] = mapped_column(String(16), default="running")  # running/done/cancelled/interrupted
+    status: Mapped[str] = mapped_column(String(16), default="running")  # broadcast.py: scheduled/running/done/cancelled/...
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    media: Mapped[str | None] = mapped_column(String(256))  # "photo:<file_id>" yoki "copy:<chat>:<xabar>" (botdagi /broadcast)
+    send_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # belgilangan vaqt; None - darhol yuborilgan
+    recalled: Mapped[int] = mapped_column(Integer, default=0)  # qaytarib olingan (o'chirilgan) xabarlar soni
+
+
+class BroadcastMsg(Base):
+    """Kimga urinib ko'rilgan: davom ettirishda ikki marta bormasin, 48 soat ichida qaytarib olish uchun.
+    msg_id: > 0 - yetdi, 0 - botni bloklagan, -1 - xato. 3 kundan keyin tozalanadi (broadcast.tick)."""
+    __tablename__ = "broadcast_msgs"
+    bid: Mapped[int] = mapped_column(Integer, primary_key=True)
+    chat_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    msg_id: Mapped[int] = mapped_column(BigInteger)
 
 
 # ---------- sozlamalar (paneldan o'zgaradi, config'ga qo'llanadi) ----------
@@ -1582,13 +1606,16 @@ async def log_action(admin_id: int, action: str, target="", details: str = "") -
         s.add(AdminLog(admin_id=admin_id, action=action[:32], target=str(target)[:64], details=str(details)[:512]))
 
 
-async def get_log(page: int, size: int = 30) -> tuple[list[dict], int]:
+async def get_log(page: int, size: int = 30, action: str = "", target="") -> tuple[list[dict], int]:
+    """admin_id 0 - botning o'zi (masalan, ban muddati tugadi)."""
+    w = [AdminLog.action == action] * bool(action) + [AdminLog.target == str(target)] * bool(target)
     async with Session() as s:
-        total = await s.scalar(select(func.count()).select_from(AdminLog))
+        total = await s.scalar(select(func.count()).select_from(AdminLog).where(*w))
         rows = (await s.execute(select(AdminLog, User.full_name)
-                                .outerjoin(User, User.telegram_id == AdminLog.admin_id)
+                                .outerjoin(User, User.telegram_id == AdminLog.admin_id).where(*w)
                                 .order_by(AdminLog.id.desc()).offset(page * size).limit(size))).all()
-    return [{"id": r.id, "at": _aware(r.at).isoformat(), "admin_id": r.admin_id, "admin": name or str(r.admin_id),
+    return [{"id": r.id, "at": _aware(r.at).isoformat(), "admin_id": r.admin_id,
+             "admin": "Bot" if not r.admin_id else name or str(r.admin_id),
              "action": r.action, "target": r.target, "details": r.details} for r, name in rows], total
 
 
@@ -1668,11 +1695,11 @@ async def user_games(uid: int, limit: int = 10) -> list[dict]:
 
 
 async def change_balance(uid: int, currency: str, delta: int) -> int | None:
-    """Atomar. Balans manfiyga tushadigan ayirish rad etiladi. Yangi qiymat yoki None."""
+    """Atomar. Balans manfiyga tushadigan ayirish rad etiladi; qo'shish qarzdorga ham ishlaydi. Yangi qiymat yoki None."""
     col = {"dollars": User.dollars, "diamonds": User.diamonds}[currency]
+    enough = [col + delta >= 0] if delta < 0 else []
     async with Session.begin() as s:
-        r = await s.execute(update(User).where(User.telegram_id == uid, col + delta >= 0)
-                            .values({currency: col + delta}))
+        r = await s.execute(update(User).where(User.telegram_id == uid, *enough).values({currency: col + delta}))
         if r.rowcount != 1:
             return None
         return int(await s.scalar(select(col).where(User.telegram_id == uid)))

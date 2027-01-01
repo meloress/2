@@ -77,6 +77,7 @@ async def main() -> None:
     runner.spawn(new_year_gift(bot))
     runner.spawn(nudge_loop(bot))
     runner.spawn(backup.backup_loop(bot))
+    runner.spawn(panel.loop(bot))  # muddati tugagan banlar
     await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
 
 
